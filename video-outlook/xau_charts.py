@@ -18,7 +18,7 @@ DATA = os.path.join(HERE, "data")
 OUT = os.path.join(HERE, "charts")
 TZ = "Asia/Kuala_Lumpur"
 KEEP = 220
-TFS = {tf: (iv, 400) for tf, iv in (("m5", "5min"), ("m15", "15min"), ("m30", "30min"), ("h1", "1h"), ("h4", "4h"))}
+TFS = {tf: (iv, 1000) for tf, iv in (("m5", "5min"), ("m15", "15min"), ("m30", "30min"), ("h1", "1h"), ("h4", "4h"))}
 LABEL = {"m5": "M5", "m15": "M15", "m30": "M30", "h1": "H1", "h4": "H4"}
 
 W, H = 1745, 892
