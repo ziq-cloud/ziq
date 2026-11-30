@@ -1,4 +1,4 @@
-# Bot Telegram: Pendidikan Trading Harian
+# Bot Telegram: Pendidikan Forex Harian (Private Group)
 
 Setiap hari pukul **8:00 pagi (waktu Malaysia)**, GitHub Actions akan:
 1. Pilih satu topik dari senarai 60 topik (bergilir, tak berulang selama 60 hari)
@@ -9,10 +9,11 @@ Setiap hari pukul **8:00 pagi (waktu Malaysia)**, GitHub Actions akan:
 
 1. **Buat bot:** di Telegram, chat dengan @BotFather, taip `/newbot`, kemudian simpan token.
 2. **Masukkan bot ke group/channel** dan jadikan bot itu **admin** (perlu kebenaran post).
-3. **Dapatkan Chat ID:**
-   - Channel awam: guna `@namachannel`
-   - Group/channel peribadi: hantar satu mesej dalam group, buka
-     `https://api.telegram.org/bot<TOKEN>/getUpdates` dalam browser, dan cari `"chat":{"id":-100...}`
+3. **Dapatkan Chat ID private group:**
+   - Lepas bot masuk group, hantar satu mesej dalam group (cth `/start`)
+   - Buka `https://api.telegram.org/bot<TOKEN>/getUpdates` dalam browser
+   - Cari `"chat":{"id":-100...` (nombor negatif itu ialah Chat ID)
+   - Kalau kosong, buang dan masukkan semula bot, kemudian hantar mesej lagi
 4. **Dapatkan API key Claude:** https://platform.claude.com, pergi ke API Keys.
 5. **Letak 3 secret dalam GitHub:** buka repo, pergi ke Settings, Secrets and variables, Actions, kemudian New repository secret:
    - `TELEGRAM_BOT_TOKEN`
