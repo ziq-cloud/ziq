@@ -23,7 +23,9 @@ PANEL, GRID = (16, 22, 36), (36, 44, 64)
 FONT_DIR = "/usr/share/fonts/opentype/inter/"
 _fonts: dict = {}
 
-TYPES = ("trend", "zone", "breakout", "pattern", "rr", "timeframes")
+TYPES = ("trend", "zone", "breakout", "pattern", "rr", "timeframes", "xauusd")
+TF_MAP = {"M5": "5min", "M15": "15min", "M30": "30min", "H1": "1h", "H4": "4h", "D1": "1day"}
+_cache: dict = {}
 
 
 def _font(weight: str, size: int):
@@ -176,6 +178,120 @@ def spec_timeframes(frames=("H4", "H1", "M15")):
             "title": " > ".join(frames)}
 
 
+# ------------------------------------------------------------------ real XAUUSD (Twelve Data)
+def fetch_xau(tf: str = "H4", n: int = 60) -> list:
+    """Real XAU/USD candles from Twelve Data (key injected by the environment proxy)."""
+    import json
+    import os
+    import urllib.request
+
+    interval = TF_MAP.get(tf.upper(), tf)
+    key = (interval, n)
+    if key in _cache:
+        return _cache[key]
+    url = (f"https://api.twelvedata.com/time_series?symbol=XAU/USD&interval={interval}"
+           f"&outputsize={n * 2}&timezone=Asia/Kuala_Lumpur")
+    if os.environ.get("TWELVEDATA_API_KEY"):
+        url += "&apikey=" + os.environ["TWELVEDATA_API_KEY"]
+    with urllib.request.urlopen(url, timeout=30) as r:
+        d = json.loads(r.read())
+    if d.get("status") == "error" or "values" not in d:
+        raise RuntimeError(f"Twelve Data error: {d.get('message')}")
+    vals = list(reversed(d["values"]))
+    out = [[float(v["open"]), float(v["high"]), float(v["low"]), float(v["close"]), v["datetime"]] for v in vals]
+    rng = sorted(c[1] - c[2] for c in out)
+    med = rng[len(rng) // 2] if rng else 0
+    out = [c for c in out if c[1] - c[2] > med * 0.15][-n:]  # drop flat candles (market closed)
+    _cache[key] = out
+    return out
+
+
+def _pivots(cs, k=4):
+    highs, lows = [], []
+    for i in range(k, len(cs) - k):
+        others = cs[i - k:i] + cs[i + 1:i + k + 1]
+        if cs[i][1] > max(c[1] for c in others):
+            highs.append(i)
+        if cs[i][2] < min(c[2] for c in others):
+            lows.append(i)
+    return highs, lows
+
+
+def _atr(cs, n=14):
+    trs = [max(c[1] - c[2], abs(c[1] - p[3]), abs(c[2] - p[3])) for p, c in zip(cs[:-1], cs[1:])]
+    return sum(trs[-n:]) / max(1, len(trs[-n:]))
+
+
+def _best_zone(cs, idx, use_low, band):
+    price = cs[-1][3]
+    side = [i for i in idx if ((cs[i][2] < price) if use_low else (cs[i][1] > price))]
+    idx = side or idx  # support below price, resistance above (fallback: any)
+    levels = [cs[i][2] if use_low else cs[i][1] for i in idx]
+    best, score = None, -1
+    for lv in levels:
+        members = [x for x in levels if abs(x - lv) <= band]
+        if len(members) > score:
+            best, score = sum(members) / len(members), len(members)
+    touches = [i for i in idx if abs((cs[i][2] if use_low else cs[i][1]) - (best or 0)) <= band]
+    return best, touches[-4:]
+
+
+def spec_xau(tf="H4", show="trend", kind=None, n=60):
+    raw = fetch_xau(tf, n)
+    cs = [c[:4] for c in raw]
+    highs, lows = _pivots(cs)
+    ann = []
+    title = f"XAUUSD  {tf.upper()}"
+    if show == "trend":
+        piv = sorted([(i, "h") for i in highs] + [(i, "l") for i in lows])
+        last = {"h": None, "l": None}
+        labs = []
+        for i, t in piv:
+            v = cs[i][1] if t == "h" else cs[i][2]
+            if last[t] is not None:
+                if t == "h":
+                    txt = "HH" if v > last[t] else "LH"
+                else:
+                    txt = "HL" if v > last[t] else "LL"
+                labs.append({"t": "label", "i": i, "price": v, "text": txt,
+                             "pos": "above" if t == "h" else "below",
+                             "color": GREEN if txt in ("HH", "HL") else RED, "at": (i + 1) / len(cs)})
+            last[t] = v
+        ann += labs[-6:]
+        title += "  ·  TREND"
+    elif show == "zone":
+        band = _atr(cs) * 0.6
+        price = cs[-1][3]
+        want_low = kind in (None, "support", "demand")
+        idx = lows if want_low else highs
+        lvl, touches = _best_zone(cs, idx, want_low, band)
+        if lvl is not None:
+            name = {"support": "SUPPORT", "demand": "DEMAND ZONE", "resistance": "RESISTANCE",
+                    "supply": "SUPPLY ZONE"}.get(kind or "support", "ZON")
+            col = GREEN if want_low else RED
+            ann.append({"t": "zone", "y0": lvl - band / 2, "y1": lvl + band / 2, "color": col,
+                        "text": f"{name}  {lvl:,.0f}", "at": 0.2})
+            for i in touches:
+                ann.append({"t": "ring", "i": i, "price": cs[i][2] if want_low else cs[i][1], "color": col,
+                            "at": (i + 1) / len(cs)})
+        title += "  ·  ZON"
+    return {"candles": cs, "ann": ann, "title": title, "real": True, "asof": raw[-1][4][:16],
+            "price": cs[-1][3]}
+
+
+def spec_timeframes_real(frames=("H4", "H1", "M15")):
+    frames = list(frames)[:3]
+    shows = [("trend", None), ("zone", "support"), ("plain", None)]
+    notes = ["Arah trend", "Zon penting", "Cari entry"]
+    panels = []
+    for f, (sh, kd), nt in zip(frames, shows, notes):
+        sp = spec_xau(f, sh, kd, n=50)
+        sp["ann"] = [a for a in sp["ann"] if a["t"] != "label"] if sh != "trend" else sp["ann"][-4:]
+        panels.append({"tf": f, "spec": sp, "note": nt})
+    return {"panels": panels, "title": "XAUUSD  " + " > ".join(frames), "real": True,
+            "asof": panels[-1]["spec"]["asof"]}
+
+
 def build(visual: dict) -> dict:
     t = visual.get("type")
     if t == "trend":
@@ -189,12 +305,24 @@ def build(visual: dict) -> dict:
     if t == "rr":
         return spec_rr(visual.get("dir", "buy"), int(visual.get("ratio", 2)))
     if t == "timeframes":
+        if visual.get("real"):
+            return spec_timeframes_real(visual.get("frames", ["H4", "H1", "M15"]))
         return spec_timeframes(visual.get("frames", ["H4", "H1", "M15"]))
+    if t == "xauusd":
+        return spec_xau(visual.get("tf", "H4"), visual.get("show", "trend"), visual.get("kind"))
     raise ValueError(f"visual type tidak dikenali: {t} (pilih: {', '.join(TYPES)})")
 
 
 # ------------------------------------------------------------------ drawing
-def _draw_candles(d, spec, box, p, compact=False):
+def _pill(d, xy, text, size, color, alpha, anchor="ld"):
+    f = _font("ExtraBold", size)
+    l, t, r, b = d.textbbox(xy, text, font=f, anchor=anchor)
+    d.rounded_rectangle([l - 10, t - 6, r + 10, b + 6], radius=10, fill=PANEL + (int(230 * alpha),),
+                        outline=color + (int(255 * alpha),), width=2)
+    d.text(xy, text, font=f, fill=color + (int(255 * alpha),), anchor=anchor)
+
+
+def _draw_candles(d, spec, box, p, compact=False, axis=False):
     x0, y0, x1, y1 = box
     cs = spec["candles"]
     lo = min(c[2] for c in cs)
@@ -216,6 +344,9 @@ def _draw_candles(d, spec, box, p, compact=False):
     for k in range(1, 5):
         gy = y0 + (y1 - y0) * k / 5
         d.line([(x0, gy), (x1, gy)], fill=GRID, width=1)
+        if axis:
+            pv = hi - (hi - lo) * k / 5
+            d.text((x1 + 12, gy), f"{pv:,.0f}", font=_font("Medium", 22), fill=MUTED, anchor="lm")
     vis = n * min(1.0, p / 0.75)
     # zones / lines go behind candles
     fsz = 22 if compact else 30
@@ -224,12 +355,12 @@ def _draw_candles(d, spec, box, p, compact=False):
         if a["t"] == "zone" and aa > 0:
             c = a["color"]
             d.rectangle([x0, Y(a["y1"]), x1, Y(a["y0"])], fill=c + (int(60 * aa),), outline=c + (int(200 * aa),), width=2)
-            d.text((x1 - 12, Y(a["y1"]) - 6), a["text"], font=_font("ExtraBold", fsz), fill=c + (int(255 * aa),), anchor="rd")
+            _pill(d, (x1 - 12, Y(a["y1"]) - 8), a["text"], fsz, c, aa, anchor="rd")
         if a["t"] == "hline" and aa > 0:
             c = a["color"]
             for sx in range(int(x0), int(x1), 28):
                 d.line([(sx, Y(a["y"])), (min(sx + 16, x1), Y(a["y"]))], fill=c + (int(230 * aa),), width=4)
-            d.text((x0 + 12, Y(a["y"]) - 8), a["text"], font=_font("ExtraBold", fsz), fill=c + (int(255 * aa),), anchor="ld")
+            _pill(d, (x0 + 12, Y(a["y"]) - 10), a["text"], fsz, c, aa, anchor="ld")
     for i, (o, h, l, c) in enumerate(cs):
         f = vis - i
         if f <= 0:
@@ -293,7 +424,8 @@ def draw_chart(spec: dict, p: float, size=(960, 800)) -> Image.Image:
     d = ImageDraw.Draw(img)
     d.rounded_rectangle([0, 0, w - 1, h - 1], radius=28, fill=PANEL + (240,), outline=GRID + (255,), width=2)
     d.text((28, 26), spec.get("title", ""), font=_font("ExtraBold", 30), fill=GOLD, anchor="la")
-    d.text((w - 28, 30), "ilustrasi", font=_font("Medium", 22), fill=MUTED, anchor="ra")
+    tag = f"data sebenar · {spec['asof'][5:]}" if spec.get("real") else "ilustrasi"
+    d.text((w - 28, 30), tag, font=_font("Medium", 22), fill=MUTED, anchor="ra")
     if "panels" in spec:
         n = len(spec["panels"])
         gap = 16
@@ -309,5 +441,5 @@ def draw_chart(spec: dict, p: float, size=(960, 800)) -> Image.Image:
             d.text((px0 + pw / 2, h - 46), pan["note"], font=_font("Bold", 22), fill=WHITE + (a,), anchor="mm")
             _draw_candles(d, pan["spec"], (px0 + 10, 140, px0 + pw - 10, h - 80), min(1.0, pp), compact=True)
     else:
-        _draw_candles(d, spec, (24, 80, w - 24, h - 24), p)
+        _draw_candles(d, spec, (24, 80, w - (130 if spec.get("real") else 24), h - 24), p, axis=bool(spec.get("real")))
     return img

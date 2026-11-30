@@ -17,7 +17,8 @@ script.json:
 }
 The first scene is shown as a big hook, the last as the takeaway card.
 Optional "visual" on middle scenes draws an animated chart; see charts.py for the types.
-Needs: ffmpeg, Pillow, numpy, edge-tts (network access to speech.platform.bing.com).
+Voice: ElevenLabs (EDU_TTS=elevenlabs, default; key injected by the environment proxy or
+ELEVENLABS_API_KEY) or edge-tts (EDU_TTS=edge). Needs ffmpeg, Pillow, numpy.
 """
 
 from __future__ import annotations
@@ -42,7 +43,10 @@ except ImportError:
 import charts  # noqa: E402
 
 W, H, FPS, SR = 1080, 1920, 30, 44100
-VOICE = os.environ.get("EDU_VOICE", "ms-MY-OsmanNeural")
+TTS_ENGINE = os.environ.get("EDU_TTS", "elevenlabs")  # "elevenlabs" or "edge"
+EL_VOICE = os.environ.get("EDU_EL_VOICE", "jtEc6V0BMZoMqpAMRJbl")  # Rizal - Malay explainer voice
+EL_MODEL = os.environ.get("EDU_EL_MODEL", "eleven_multilingual_v2")
+VOICE = os.environ.get("EDU_VOICE", "ms-MY-OsmanNeural")  # edge-tts fallback
 RATE = os.environ.get("EDU_RATE", "+10%")
 BRAND = "EDUCATION CHANNEL"
 HANDLE = "@educationziq"
@@ -86,6 +90,17 @@ def wrap(text: str, f, max_w: int) -> list[str]:
     return lines
 
 
+def timed_chunks(words, offset: float, end: float, max_words: int = 6):
+    """Caption chunks from word timings [(word, start, end)] relative to the clip."""
+    out = []
+    for i in range(0, len(words), max_words):
+        grp = words[i:i + max_words]
+        out.append([offset + grp[0][1], None, " ".join(w for w, _, _ in grp)])
+    for k in range(len(out)):
+        out[k][1] = out[k + 1][0] if k + 1 < len(out) else end
+    return [tuple(c) for c in out]
+
+
 def caption_chunks(say: str, start: float, dur: float, max_words: int = 6):
     """Split narration into short chunks timed proportionally to their length."""
     words = say.split()
@@ -100,8 +115,66 @@ def caption_chunks(say: str, start: float, dur: float, max_words: int = 6):
 
 
 # ---------------------------------------------------------------- audio
-def tts(text: str, cache_dir: str) -> np.ndarray:
-    os.makedirs(cache_dir, exist_ok=True)
+def _decode(path: str) -> np.ndarray:
+    raw = subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-i", path, "-f", "s16le", "-ac", "1", "-ar", str(SR), "-"],
+        capture_output=True, check=True,
+    ).stdout
+    return np.frombuffer(raw, np.int16).astype(np.float32) / 32768
+
+
+def _words_from_alignment(al: dict):
+    words, cur, st, en = [], "", None, None
+    for ch, a, b in zip(al["characters"], al["character_start_times_seconds"], al["character_end_times_seconds"]):
+        if ch.isspace():
+            if cur:
+                words.append((cur, st, en))
+            cur, st = "", None
+            continue
+        if st is None:
+            st = a
+        cur += ch
+        en = b
+    if cur:
+        words.append((cur, st, en))
+    return words
+
+
+def _tts_elevenlabs(text: str, cache_dir: str):
+    import base64
+    import urllib.request
+
+    stem = os.path.join(cache_dir, "el_" + hashlib.md5(f"{EL_VOICE}{EL_MODEL}{text}".encode()).hexdigest()[:12])
+    if not os.path.exists(stem + ".json"):
+        url = (f"https://api.elevenlabs.io/v1/text-to-speech/{EL_VOICE}/with-timestamps"
+               "?output_format=mp3_44100_128")
+        body = json.dumps({"text": text, "model_id": EL_MODEL,
+                           "voice_settings": {"stability": 0.5, "similarity_boost": 0.75}}).encode()
+        headers = {"Content-Type": "application/json"}
+        if os.environ.get("ELEVENLABS_API_KEY"):
+            headers["xi-api-key"] = os.environ["ELEVENLABS_API_KEY"]
+        err = None
+        for attempt in range(3):
+            try:
+                req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=120) as r:
+                    d = json.loads(r.read())
+                break
+            except Exception as exc:  # noqa: BLE001
+                err = exc
+                time.sleep(3 * (attempt + 1))
+        else:
+            raise RuntimeError(f"ElevenLabs gagal: {err}")
+        with open(stem + ".mp3", "wb") as fh:
+            fh.write(base64.b64decode(d["audio_base64"]))
+        with open(stem + ".json", "w") as fh:
+            json.dump(d.get("alignment") or {}, fh)
+    with open(stem + ".json") as fh:
+        al = json.load(fh)
+    return _decode(stem + ".mp3"), (_words_from_alignment(al) if al.get("characters") else None)
+
+
+def _tts_edge(text: str, cache_dir: str):
     mp3 = os.path.join(cache_dir, hashlib.md5(f"{VOICE}{RATE}{text}".encode()).hexdigest()[:12] + ".mp3")
     if not os.path.exists(mp3):
         cmd = ["edge-tts", "--voice", VOICE, f"--rate={RATE}", "--text", text, "--write-media", mp3]
@@ -118,13 +191,20 @@ def tts(text: str, cache_dir: str) -> np.ndarray:
             time.sleep(2)
         else:
             raise RuntimeError(f"TTS gagal: {err.decode(errors='ignore')[-300:]}")
-    raw = subprocess.run(
-        ["ffmpeg", "-loglevel", "error", "-i", mp3, "-f", "s16le", "-ac", "1", "-ar", str(SR), "-"],
-        capture_output=True, check=True,
-    ).stdout
-    a = np.frombuffer(raw, np.int16).astype(np.float32) / 32768
+    return _decode(mp3), None
+
+
+def tts(text: str, cache_dir: str):
+    """Return (audio, words) with leading/trailing silence trimmed; words may be None."""
+    os.makedirs(cache_dir, exist_ok=True)
+    a, words = (_tts_elevenlabs if TTS_ENGINE == "elevenlabs" else _tts_edge)(text, cache_dir)
     nz = np.where(np.abs(a) > 0.01)[0]
-    return a[max(0, nz[0] - 800): nz[-1] + 2000] if len(nz) else a
+    if not len(nz):
+        return a, words
+    cut = max(0, nz[0] - 800)
+    if words:
+        words = [(w, max(0.0, s0 - cut / SR), max(0.0, s1 - cut / SR)) for w, s0, s1 in words]
+    return a[cut: nz[-1] + 2000], words
 
 
 def music_bed(dur: float) -> np.ndarray:
@@ -225,7 +305,9 @@ class Scene:
     def __init__(self, idx, n, data, start, dur):
         self.idx, self.n, self.start, self.dur = idx, n, start, dur
         self.kind = "hook" if idx == 0 else ("takeaway" if idx == n - 1 else "body")
-        self.caps = caption_chunks(data["say"], start, dur)
+        words = data.get("_words")
+        self.caps = (timed_chunks(words, start, start + dur) if words
+                     else caption_chunks(data["say"], start, dur))
         heading = data.get("heading", "")
         points = data.get("points", [])
         if self.kind == "hook":
@@ -316,7 +398,8 @@ def render(script: dict, out_path: str, cache_dir: str) -> float:
     gap = 0.35
     clips, objs, cur = [], [], 0.4
     for i, s in enumerate(scenes):
-        a = tts(s["say"], cache_dir)
+        a, words = tts(s["say"], cache_dir)
+        s = dict(s, _words=words)
         dur = len(a) / SR + gap
         clips.append((cur, a))
         objs.append(Scene(i, len(scenes), s, cur, dur))
