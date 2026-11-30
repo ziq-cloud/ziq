@@ -9,11 +9,14 @@ script.json:
   "scenes": [
     {"heading": "Hook text", "points": [], "say": "Narration..."},
     {"heading": "Section", "points": ["line 1", "line 2"], "say": "Narration..."},
+    {"heading": "Section", "points": ["max 2 short lines"], "say": "...",
+     "visual": {"type": "zone", "kind": "support"}},
     ...
     {"heading": "Takeaway", "points": ["one sentence"], "say": "Narration..."}
   ]
 }
 The first scene is shown as a big hook, the last as the takeaway card.
+Optional "visual" on middle scenes draws an animated chart; see charts.py for the types.
 Needs: ffmpeg, Pillow, numpy, edge-tts (network access to speech.platform.bing.com).
 """
 
@@ -27,12 +30,16 @@ import subprocess
 import sys
 import time
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 try:
     import numpy as np
     from PIL import Image, ImageDraw, ImageFont
 except ImportError:
     print("Error: perlukan numpy dan Pillow. pip install -r edu_video/requirements.txt", file=sys.stderr)
     sys.exit(2)
+
+import charts  # noqa: E402
 
 W, H, FPS, SR = 1080, 1920, 30, 44100
 VOICE = os.environ.get("EDU_VOICE", "ms-MY-OsmanNeural")
@@ -138,7 +145,7 @@ def music_bed(dur: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------- visuals
-def background() -> Image.Image:
+def background(candles: bool = True) -> Image.Image:
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
     r = np.sqrt(((xx - W / 2) / W) ** 2 + ((yy - H * 0.35) / H) ** 2)
     glow = np.clip(1 - r * 1.7, 0, 1) ** 2
@@ -163,6 +170,8 @@ def background() -> Image.Image:
         return bot - (v - lo) / (hi - lo) * (bot - top)
 
     for i, (o, h, l, c) in enumerate(cs):
+        if not candles:
+            break
         col = (GREEN if c >= o else RED) + (38,)
         x = i * cw + cw / 2
         d.line([(x, y(h)), (x, y(l))], fill=col, width=3)
@@ -203,6 +212,15 @@ def paste(img, lay, y, alpha=1.0, dy=0):
     img.alpha_composite(lay, (0, int(y + dy)))
 
 
+def paste_at(img, lay, x, y, alpha=1.0):
+    if alpha <= 0:
+        return
+    if alpha < 1:
+        lay = lay.copy()
+        lay.putalpha(lay.getchannel("A").point(lambda v: int(v * alpha)))
+    img.alpha_composite(lay, (int(x), int(y)))
+
+
 class Scene:
     def __init__(self, idx, n, data, start, dur):
         self.idx, self.n, self.start, self.dur = idx, n, start, dur
@@ -219,11 +237,17 @@ class Scene:
         else:
             f = font("ExtraBold", 72)
             self.head = text_layer(wrap(heading, f, W - 160), f, GOLD, 88)
-        pf = font("Bold" if self.kind == "takeaway" else "SemiBold", 54 if self.kind == "takeaway" else 50)
+        self.chart = charts.build(data["visual"]) if data.get("visual") and self.kind == "body" else None
+        if self.chart:
+            pf, lh = font("SemiBold", 42), 54
+            points = points[:2]
+        else:
+            pf = font("Bold" if self.kind == "takeaway" else "SemiBold", 54 if self.kind == "takeaway" else 50)
+            lh = 66
         self.points = []
         for p in points:
             lines = wrap(p, pf, W - 260)
-            self.points.append(text_layer(lines, pf, WHITE, 66, x=170 if self.kind == "body" else None))
+            self.points.append(text_layer(lines, pf, WHITE, lh, x=170 if self.kind == "body" else None))
 
     def draw(self, img, t):
         lt = t - self.start
@@ -250,11 +274,16 @@ class Scene:
             d.rounded_rectangle([W / 2 - bar_w / 2, 560 + hh / 2 + 40, W / 2 + bar_w / 2, 560 + hh / 2 + 52],
                                 radius=6, fill=GOLD + (int(255 * alpha),))
         else:
-            paste(img, head, 320, alpha, dy=(1 - a_in) * 30)
+            paste(img, head, 300 if self.chart else 320, alpha, dy=(1 - a_in) * 30)
             y = 320 + hh + 60
             n = max(1, len(self.points))
+            if self.chart:
+                cy = 300 + hh + 30
+                cimg = charts.draw_chart(self.chart, max(0.0, (lt - 0.2) / (self.dur * 0.8)))
+                paste_at(img, cimg, 60, cy, alpha * min(1.0, a_in * 1.5))
+                y = cy + cimg.height + 45
             for i, (lay, h) in enumerate(self.points):
-                appear = (self.dur * 0.8) * i / n + 0.35
+                appear = (self.dur * 0.8) * i / n + (self.dur * 0.35 if self.chart else 0.35)
                 pa = ease((lt - appear) / 0.4) * a_out
                 if pa <= 0:
                     break
@@ -262,9 +291,10 @@ class Scene:
                     d.rounded_rectangle([70, y - 30, W - 70, y + h + 30], radius=30,
                                         fill=PANEL + (int(235 * pa),), outline=GOLD + (int(255 * pa),), width=4)
                 else:
-                    d.ellipse([110, y + 21, 134, y + 45], fill=GOLD + (int(255 * pa),))
+                    c = 15 if self.chart else 21
+                    d.ellipse([110, y + c, 134, y + c + 24], fill=GOLD + (int(255 * pa),))
                 paste(img, lay, y, pa, dy=(1 - pa) * 20)
-                y += h + 50
+                y += h + (24 if self.chart else 50)
 
         # caption
         for c0, c1, txt in self.caps:
@@ -302,7 +332,7 @@ def render(script: dict, out_path: str, cache_dir: str) -> float:
     wav = out_path + ".wav.raw"
     (audio * 32767).astype(np.int16).tofile(wav)
 
-    bg = background()
+    bg, bg_plain = background(), background(candles=False)
     nframes = int(total * FPS)
     ff = subprocess.Popen(
         ["ffmpeg", "-y", "-loglevel", "error",
@@ -322,7 +352,7 @@ def render(script: dict, out_path: str, cache_dir: str) -> float:
                 break
         if t < objs[0].start:
             sc = objs[0]
-        img = bg.copy()
+        img = (bg_plain if sc.chart else bg).copy()
         sc.draw(img, max(t, objs[0].start))
         rgb = img.convert("RGB")
         if cover is None and t >= objs[0].start + 1.2:
