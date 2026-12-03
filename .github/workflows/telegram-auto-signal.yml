@@ -41,6 +41,8 @@ jobs:
           SIGNAL_TIMEFRAMES: ${{ vars.SIGNAL_TIMEFRAMES || 'M5,M15,H1,H4' }}
           SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN }}
           SIGNAL_SCALPING: ${{ vars.SIGNAL_SCALPING || '1' }}
+          SIGNAL_RISK_USD: ${{ vars.SIGNAL_RISK_USD || '100' }}
+          SIGNAL_ZONE_PIPS: ${{ vars.SIGNAL_ZONE_PIPS || '30' }}
           SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '2' }}
       - if: always()
         uses: actions/cache/save@v4

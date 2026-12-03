@@ -99,9 +99,13 @@ SR, TRENDLINE, DOJI dan BREAKOUT dimatikan pada M5/M15 sebab rugi atau kosong da
 🤖 AI ANALYTICS  (AI Score = peratus confirmation yang lulus, 8 semuanya)
 💡 AI TRADE REMINDER / ⚠️ RISK DISCLAIMER
 ```
-TP1/TP2/TP3 = 1R/2R/3R. Nombor signal dikira semula setiap bulan.
+TP1/TP2/TP3 = 1R/2R/3R, **TP4 = OPEN** (lepas TP3, SL dianjak ke TP2 dan baki dibiar lari). Entry Zone = 30 pips (±15 dari harga). Nombor signal dikira semula setiap bulan.
 
-Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke TP1) → 🥉 TP3 HIT, atau 🛑 SL / 🔒 tutup BE / 🔒 tutup di TP1 / ⏹ tamat 24 jam. Gold: 1 pip = 0.10.
+**SL ikut setup + TF:** SL diletak di sebalik struktur setup (bawah support/trendline/zon/candle) + buffer 0.2-0.3 ATR, dan mesti 0.5-3 ATR. Julat biasa (backtest gold): M5 65-123 pips, M15 112-190, H1 152-280, H4 286-474. SL tetap 30 pips telah diuji dan ditolak: terlalu ketat untuk gold (H1: 77% kena SL dulu).
+
+**Lot:** setiap signal tunjuk `💼 Lot (risk $100)` supaya rugi bila kena SL sama walau SL besar/kecil (gold: 1 pip = $10 setiap 1 lot). Tukar risk dengan Variable `SIGNAL_RISK_USD`.
+
+Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke TP1) → 🥉 TP3 HIT (SL ke TP2, TP4 open) → 🏁 TP4 ditutup, atau 🛑 SL / 🔒 tutup BE / 🔒 tutup di TP1 / ⏹ tamat tempoh. Gold: 1 pip = 0.10.
 
 ## Setup
 1. Daftar API key percuma di https://twelvedata.com (800 request sehari, cukup untuk 1-3 pair).
@@ -110,7 +114,7 @@ Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke 
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_RISK_USD` (default 100), `SIGNAL_ZONE_PIPS` (default 30), `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu

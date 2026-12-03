@@ -90,7 +90,8 @@ def test_format_message_channel_style():
     assert "KE-7 (DIS 2026)" in msg
     assert "01/12/2026 | SELASA" in msg and "17:15 MYT" in msg
     assert "<b>XAUUSD — BUY 🟢</b>" in msg
-    assert "Entry Zone: 1999.50 – 2000.50" in msg
+    assert "Entry Zone: 1998.50 – 2001.50" in msg  # 30 pips
+    assert "TP4: OPEN" in msg and "Lot (risk $100): 0.10" in msg
     assert "TP1: +100 PIPS (2010.00)" in msg and "TP3: +300 PIPS (2030.00)" in msg
     assert "STOP LOSS: -100 PIPS (1990.00)" in msg
     assert "AI Score: 75/100 (6/8 confirmation)" in msg
@@ -118,7 +119,9 @@ def test_track_runs_tp1_tp2_tp3():
     assert A.track(rec, [bar(0, 2050, 1950), bar(1, 2011, 2001)], now) == [("TP1", 2010.0)]
     assert rec["stage"] == 1 and not rec.get("closed")
     assert A.track(rec, [bar(2, 2021, 2005)], now) == [("TP2", 2020.0)]
-    assert A.track(rec, [bar(3, 2031, 2015)], now) == [("TP3", 2030.0)] and rec["closed"]
+    assert A.track(rec, [bar(3, 2031, 2025)], now) == [("TP3", 2030.0)] and not rec.get("closed")
+    assert rec["stage"] == 3  # TP4 open, SL di TP2
+    assert A.track(rec, [bar(4, 2045, 2019)], now) == [("LOCK2", 2020.0)] and rec["closed"]
 
 
 def test_track_stops_by_stage():
@@ -173,7 +176,7 @@ def test_update_open_signals_replies_and_closes(monkeypatch):
     with mock.patch.object(A, "send_message", lambda tok, chat, text, reply: sent.append((text, reply))):
         assert A.update_open_signals(state, "XAU/USD", [bar(1, 2035, 2001)], T0, False) == 0
     assert [r for _, r in sent] == [77, 77, 77]
-    assert state["open"] == []
+    assert len(state["open"]) == 1 and state["open"][0]["stage"] == 3  # TP4 masih open
 
 
 def test_parse_candles_sorts_and_errors():
@@ -436,3 +439,18 @@ def test_format_scalping_and_trend_map():
     assert "TP2: +150 PIPS" in msg and "TP3: +200 PIPS" in msg
     assert "📈 Trend: M5 🔴 | M15 🔴 | H1 🟢 | H4 🟢 | D1 ⚪" in msg
     assert "Scalping lawan trend M15" in msg
+
+
+def test_lot_size():
+    assert A.lot_size("XAU/USD", 100, 100) == 0.10
+    assert A.lot_size("XAU/USD", 85, 100) == 0.11
+    assert A.lot_size("XAU/USD", 346, 100) == 0.02
+    assert A.lot_size("XAU/USD", 5000, 100) == 0.01  # minimum
+
+
+def test_tp4_runner_expiry_message():
+    rec = _rec()
+    rec["stage"] = 3
+    msg = A.format_update(rec, "EXPIRE", 2040.0)
+    assert "TP4 ditutup" in msg and "+400 PIPS" in msg
+    assert "TP4 OPEN" in A.format_update(rec, "TP3", 2030.0)

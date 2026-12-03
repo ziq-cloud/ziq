@@ -20,6 +20,8 @@ Env:
   SIGNAL_PLAN               (pilihan) strategi setiap TF, cth "M5=PULLBACK,DOJI;H1=SR"
   SIGNAL_STRATEGIES         (pilihan) senarai strategi yang sama untuk semua TF
   SIGNAL_SCALPING           (pilihan) 0 = matikan mod scalping
+  SIGNAL_RISK_USD           (pilihan) risk setiap trade untuk kira lot, default 100
+  SIGNAL_ZONE_PIPS          (pilihan) lebar Entry Zone, default 30
   SIGNAL_TIMEFRAMES         (pilihan) cth "M15,H1", default "M5,M15,H1,H4"
 
 Guna --dry-run untuk cetak signal tanpa hantar.
@@ -752,6 +754,30 @@ def pips(symbol: str, diff: float) -> int:
     return round(diff / pip_size(symbol))
 
 
+ZONE_PIPS = float(os.environ.get("SIGNAL_ZONE_PIPS", "30"))
+RISK_USD = float(os.environ.get("SIGNAL_RISK_USD", "100"))
+
+
+def pip_value_per_lot(symbol: str) -> float:
+    """Nilai USD 1 pip untuk 1 lot standard (gold: 100 oz x 0.10 = $10)."""
+    s = symbol.upper()
+    if "XAU" in s:
+        return 10.0
+    if s.endswith("USD"):
+        return 10.0
+    return 10.0  # anggaran untuk pair bukan-USD quote
+
+
+def lot_size(symbol: str, sl_pips: float, risk_usd: float = None) -> float:
+    """Lot supaya kena SL = rugi risk_usd. Dibundarkan ke bawah (0.01), minimum 0.01."""
+    import math
+
+    risk = RISK_USD if risk_usd is None else risk_usd
+    if sl_pips <= 0:
+        return 0.01
+    return max(0.01, math.floor(risk / (sl_pips * pip_value_per_lot(symbol)) * 100) / 100)
+
+
 def signal_myt(s: Signal) -> dt.datetime:
     """Masa candle confirmation TUTUP, dalam MYT."""
     return dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=TIMEFRAMES[s.tf].minutes, hours=8)
@@ -773,7 +799,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
     buy = s.side == "BUY"
     myt = signal_myt(s)
     risk = abs(s.entry - s.sl)
-    zone = max(s.atr * 0.1, pip_size(s.symbol) * 5)
+    zone = pip_size(s.symbol) * ZONE_PIPS / 2
     rp = pips(s.symbol, risk)
     sign = 1 if buy else -1
     tp_pips = [pips(s.symbol, sign * (t - s.entry)) for t in (s.tp1, s.tp2, s.tp3)]
@@ -794,7 +820,9 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         f"🥇 TP1: +{tp_pips[0]} PIPS ({s.tp1:.{d}f})",
         f"🥈 TP2: +{tp_pips[1]} PIPS ({s.tp2:.{d}f})",
         f"🥉 TP3: +{tp_pips[2]} PIPS ({s.tp3:.{d}f})",
+        "🏁 TP4: OPEN (biar lari, SL ikut harga)",
         f"🛑 STOP LOSS: -{rp} PIPS ({s.sl:.{d}f})",
+        f"💼 Lot (risk ${RISK_USD:g}): {lot_size(s.symbol, rp):.2f}",
         "",
         "🤖 <b>AI ANALYTICS</b>",
         f"🎯 AI Score: {ai_score(s)}/100 ({passed(s)}/{s.total} confirmation)",
@@ -818,7 +846,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
     if scalp:
         lines += [f"⚡ Scalping lawan trend {TF_NAMES[TIMEFRAMES[s.tf].trend]}: ambil untung cepat, lot kecil."]
     lines += [
-        "✔️ TP1 kena → alih SL ke entry (BE).",
+        "✔️ TP1 kena → alih SL ke entry (BE). TP3 kena → SL ke TP2, TP4 open.",
         "✔️ Jaga lot size &amp; risk management.",
         "",
         "⚠️ <b>RISK DISCLAIMER</b>",
@@ -860,15 +888,16 @@ def open_record(s: Signal, message_id: int | None, number: int = 0) -> dict:
 def track(rec: dict, candles: list[Candle], now: dt.datetime) -> list[tuple[str, float]]:
     """Gerakkan signal terbuka ikut candle baru. Pulangkan event [(jenis, harga)] dan kemas kini rec.
 
-    stage 0: SL asal. TP1 kena -> stage 1 (SL di entry). TP2 kena -> stage 2 (SL di TP1). TP3 -> tutup.
-    Jenis event: TP1, TP2, TP3, SL, BE, LOCK, EXPIRE. rec["closed"] = True bila tamat.
+    stage 0: SL asal. TP1 kena -> stage 1 (SL di entry). TP2 kena -> stage 2 (SL di TP1).
+    TP3 kena -> stage 3 (SL di TP2), baki = TP4 open sampai kena SL atau tamat tempoh.
+    Jenis event: TP1, TP2, TP3, SL, BE, LOCK, LOCK2, EXPIRE. rec["closed"] = True bila tamat.
     Dalam satu candle, stop diperiksa dulu (andaian paling teruk).
     """
     fmt = "%Y-%m-%d %H:%M"
     checked = dt.datetime.strptime(rec["checked"], fmt).replace(tzinfo=dt.timezone.utc)
     opened = dt.datetime.strptime(rec["time"], fmt).replace(tzinfo=dt.timezone.utc)
     buy = rec["side"] == "BUY"
-    stops = [("SL", rec["sl"]), ("BE", rec["entry"]), ("LOCK", rec["tp1"])]
+    stops = [("SL", rec["sl"]), ("BE", rec["entry"]), ("LOCK", rec["tp1"]), ("LOCK2", rec["tp2"])]
     targets = [("TP1", rec["tp1"]), ("TP2", rec["tp2"]), ("TP3", rec["tp3"])]
     events: list[tuple[str, float]] = []
     for c in candles:
@@ -886,9 +915,6 @@ def track(rec: dict, candles: list[Candle], now: dt.datetime) -> list[tuple[str,
                 break
             events.append((name, tgt))
             rec["stage"] += 1
-        if rec["stage"] == 3:
-            rec["closed"] = True
-            return events
     if candles and now - opened > dt.timedelta(hours=rec.get("expire_h", 24)):
         events.append(("EXPIRE", candles[-1].c))
         rec["closed"] = True
@@ -904,11 +930,14 @@ def format_update(rec: dict, kind: str, price: float) -> str:
     msgs = {
         "TP1": f"🥇 {tag}\n✅ TP1 HIT +{p} PIPS 🎯\nAlih SL ke entry (BE).",
         "TP2": f"🥈 {tag}\n✅✅ TP2 HIT +{p} PIPS 🔥\nSL dianjak ke TP1, biar run ke TP3.",
-        "TP3": f"🥉 {tag}\n✅✅✅ TP3 HIT +{p} PIPS 🚀\nSignal ditutup. Tahniah yang ikut!",
+        "TP3": f"🥉 {tag}\n✅✅✅ TP3 HIT +{p} PIPS 🚀\nSL dianjak ke TP2. TP4 OPEN, biar baki lari 🏁",
         "SL": f"🛑 {tag}\n❌ Kena SL {p} PIPS\nSignal ditutup. Ikut risk management, tunggu setup seterusnya.",
         "BE": f"🔒 {tag}\nKembali ke entry, tutup BE. TP1 dah lock.",
         "LOCK": f"🔒 {tag}\nKembali ke TP1, tutup dengan +{p} PIPS. TP2 dah lock.",
+        "LOCK2": f"🏁 {tag}\nTP4 ditutup di TP2 +{p} PIPS. Signal selesai, TP1-TP3 dah lock. Tahniah!",
     }
+    if kind == "EXPIRE" and rec.get("stage", 0) >= 3:
+        return f"🏁 {tag}\nTP4 ditutup @ {price:.{d}f} ({p:+d} PIPS) selepas {rec.get('expire_h', 24)} jam. Signal selesai."
     return msgs.get(kind, f"⏹ {tag}\nTamat {rec.get('expire_h', 24)} jam, tutup @ {price:.{d}f} ({p:+d} PIPS).")
 
 
