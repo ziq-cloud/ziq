@@ -34,7 +34,7 @@ jobs:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_SIGNAL_CHAT_ID: ${{ secrets.TELEGRAM_SIGNAL_CHAT_ID }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-          SIGNAL_SYMBOLS: ${{ vars.SIGNAL_SYMBOLS || 'XAU/USD' }}
+          SIGNAL_SYMBOLS: XAU/USD
           SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '3' }}
       - if: always()
         uses: actions/cache/save@v4

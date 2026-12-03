@@ -37,7 +37,7 @@ python -m pytest telegram_bot/tests -q
 
 # Auto Signal: Setup Confirmation Kuat → Group Indicator
 
-`auto_signal.py` imbas chart M15 setiap 15 minit (GitHub Actions). Bila jumpa setup, ia hantar **gambar chart (EMA, entry, SL, TP) + caption** ke group indicator.
+`auto_signal.py` imbas chart **XAUUSD (gold) sahaja** M15 setiap 15 minit (GitHub Actions). Bila jumpa setup, ia hantar **gambar chart (EMA, entry, SL, TP) + caption** ke group indicator.
 
 ## Rules setup (BUY; SELL ialah sebaliknya)
 **Wajib semua:**
@@ -58,7 +58,7 @@ SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_A
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_SYMBOLS` (cth `XAU/USD,EUR/USD`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu
