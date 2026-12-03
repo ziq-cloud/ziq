@@ -77,11 +77,13 @@ def report(symbol: str, candles: list[A.Candle], tf: str = "M15") -> dict:
             "total_R": round(sum(rs), 2),
             "avg_R": round(sum(rs) / len(rs), 3) if rs else 0,
         }
-    out["by_grade"] = {}
-    for g in ("A+", "A"):
-        rs = [r["fixed_2r"] for s, r in zip(sigs, res) if s.grade == g]
+    out["by_strategy"] = {}
+    for name in A.STRATEGIES:
+        rs = [r["fixed_2r"] for s, r in zip(sigs, res) if s.strategy == name]
         if rs:
-            out["by_grade"][g] = {"n": len(rs), "total_R": round(sum(rs), 2)}
+            wins = sum(1 for r in rs if r > 0)
+            out["by_strategy"][name] = {"n": len(rs), "win_rate": round(wins / len(rs) * 100, 1),
+                                        "total_R": round(sum(rs), 2)}
     return out
 
 

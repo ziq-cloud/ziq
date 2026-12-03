@@ -38,7 +38,8 @@ jobs:
           SIGNAL_SYMBOLS: XAU/USD
           SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
           SIGNAL_TIMEFRAMES: ${{ vars.SIGNAL_TIMEFRAMES || 'M5,M15,H1,H4' }}
-          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '3' }}
+          SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN }}
+          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '2' }}
       - if: always()
         uses: actions/cache/save@v4
         with:

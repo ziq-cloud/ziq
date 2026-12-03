@@ -49,17 +49,30 @@ python -m pytest telegram_bot/tests -q
 
 Kalau masih ada signal terbuka arah bertentangan, signal baru dilangkau (elak BUY dan SELL serentak). TP/SL dijejak guna candle M5.
 
-## Rules setup (BUY; SELL ialah sebaliknya)
-**Wajib semua:**
-1. Trend TF bias: close > EMA50 > EMA200
-2. Trend TF entry: EMA20 > EMA50
-3. Pullback ke EMA20 dalam 6 candle terakhir (tak tutup jauh bawah EMA50)
-4. Candle confirmation: Bullish Engulfing atau Bullish Pin Bar, tutup semula atas EMA20
-5. Candle kuat (range ≥ 0.6 ATR); M5/M15 dalam sesi London/NY (07:00-20:00 UTC)
+## Strategi
+Semua strategi: wajib sehala dengan trend TF bias (close > EMA50 > EMA200 untuk BUY), candle confirmation kuat (≥ 0.6 ATR, kecuali retest zon), dan 2 confluence (trend TF paling besar sehala + RSI momentum).
 
-**Confluence (default wajib 3/3):** RSI 50-70 dan naik · close break high 3 candle · trend TF paling besar sehala
+| Kod | Strategi | Syarat entry (BUY; SELL sebaliknya) | SL |
+|---|---|---|---|
+| `TRENDLINE` | Trendline bounce | Garis dari 2 swing low naik (belum patah), harga sentuh kali ke-3 + pin bar/engulfing | Bawah garis − 0.3 ATR |
+| `SR` | Support & Resistance | Level dari ≥2 swing (high/low) dalam 200 candle, harga reject + pin bar/engulfing | Bawah level − 0.3 ATR |
+| `DOJI` | Doji reversal | Doji di support/trendline, candle seterusnya tutup atas high doji | Bawah doji − 0.3 ATR |
+| `RBR` | Rally Base Rally | Zon demand (rally ≥0.8 ATR, base 1-4 candle kecil, rally ≥1 ATR); retest zon + candle reject, 1 signal setiap zon | Bawah base − 0.3 ATR |
+| `DBD` | Drop Base Drop | Zon supply (drop, base, drop); retest + candle reject, SELL sahaja | Atas base + 0.3 ATR |
+| `PULLBACK` | Trend pullback EMA | Pullback ke EMA20 + engulfing/pin bar + break high 3 candle | Bawah swing pullback |
 
-SL: bawah swing pullback − 0.2 ATR. TP1/TP2/TP3 = 1R/2R/3R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah "🧠 Analisis AI" 1-2 ayat.
+TP1/TP2/TP3 = 1R/2R/3R.
+
+### Strategi aktif setiap TF (ikut backtest)
+| TF | Strategi | Backtest XAUUSD (spread 0.50 ditolak) |
+|---|---|---|
+| M5 | PULLBACK, DOJI, RBR, DBD | 109 signal (Ogos-Dis 2026), win 48%, +29R |
+| M15 | PULLBACK, RBR, DBD | 12 signal, win 58%, +9R |
+| H1 | SR, TRENDLINE, DOJI, RBR, DBD, PULLBACK | 225 signal (Sep 2025-Dis 2026), win 40%, +28R |
+| H4 | semua | 21 signal, win 48%, +9R |
+
+SR dan TRENDLINE dimatikan pada M5/M15 sebab rugi teruk dalam backtest (SR M5: 397 signal, win 17%, −104R). Tukar dengan Variable `SIGNAL_PLAN`, cth `M5=PULLBACK,DOJI;H1=SR`.
+
 
 ## Format (gaya channel signal Telegram)
 ```
@@ -87,7 +100,7 @@ Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke 
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu

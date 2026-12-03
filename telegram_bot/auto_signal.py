@@ -2,17 +2,11 @@
 
 Scan multi-timeframe: M5, M15, H1, H4. Setiap TF entry ikut bias 2 TF lebih besar:
   M5 -> M15 + H1 | M15 -> H1 + H4 | H1 -> H4 + D1 | H4 -> D1 + W1
-Semua syarat CORE wajib (contoh BUY; SELL sebaliknya):
-  1. Trend TF besar: close > EMA50 > EMA200
-  2. Trend TF entry: EMA20 > EMA50
-  3. Pullback: dalam 6 candle terakhir harga undur ke EMA20 tapi tak tutup jauh melepasi EMA50
-  4. Candle confirmation: engulfing atau pin bar ikut arah trend, tutup semula melepasi EMA20
-  5. Candle cukup kuat (range >= 0.6 ATR); M5/M15 hanya dalam sesi London/NY (07:00-20:00 UTC)
-Confluence tambahan (default wajib 3/3, boleh tukar dengan SIGNAL_MIN_CONFLUENCES):
-  a. RSI14 dalam zon momentum (50-70 BUY, 30-50 SELL) dan sedang naik/turun
-  b. Micro break of structure: close melepasi high/low 3 candle sebelumnya
-  c. Trend TF paling besar sehala (close vs EMA)
-SL di luar swing pullback + 0.2 ATR. TP1/TP2/TP3 = 1R/2R/3R.
+Strategi: TRENDLINE, SR (support & resistance), DOJI, RBR (rally base rally),
+DBD (drop base drop), PULLBACK (EMA). Strategi aktif setiap TF: DEFAULT_PLAN / SIGNAL_PLAN.
+Semua strategi wajib sehala dengan trend TF bias, candle confirmation kuat (>= 0.6 ATR,
+kecuali retest zon), M5/M15 dalam sesi London/NY, dan 2 confluence (trend TF paling besar +
+RSI momentum). TP1/TP2/TP3 = 1R/2R/3R. Butiran rules: telegram_bot/README.md.
 
 Env:
   TWELVEDATA_API_KEY        API key Twelve Data (percuma)
@@ -21,7 +15,9 @@ Env:
   ANTHROPIC_API_KEY         (pilihan) Claude tulis ulasan ringkas
   SIGNAL_SYMBOLS            (pilihan) cth "XAU/USD,EUR/USD", default XAU/USD
   SIGNAL_STATE_FILE         (pilihan) fail elak signal berulang
-  SIGNAL_MIN_CONFLUENCES    (pilihan) 2 atau 3, default 3
+  SIGNAL_MIN_CONFLUENCES    (pilihan) 0-2, default 2
+  SIGNAL_PLAN               (pilihan) strategi setiap TF, cth "M5=PULLBACK,DOJI;H1=SR"
+  SIGNAL_STRATEGIES         (pilihan) senarai strategi yang sama untuk semua TF
   SIGNAL_TIMEFRAMES         (pilihan) cth "M15,H1", default "M5,M15,H1,H4"
 
 Guna --dry-run untuk cetak signal tanpa hantar.
@@ -38,7 +34,7 @@ import sys
 import urllib.parse
 import urllib.request
 import uuid
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 OUTPUT_SIZE = 5000
@@ -46,9 +42,8 @@ MODEL = "claude-opus-5-5"
 DISCLAIMER = "⚠️ Bukan nasihat kewangan. Guna risk management sendiri."
 CAPTION_LIMIT = 1024
 SESSION_UTC = (7, 20)
-PULLBACK_BARS = 6
 COOLDOWN_BARS = 8
-MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES", "3"))
+MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES", "2"))
 DAY, WEEK = 1440, 10080
 
 
@@ -99,6 +94,10 @@ class Signal:
     tp3: float = 0.0
     atr: float = 0.0
     tf: str = "M15"
+    strategy: str = "PULLBACK"
+    core: list[str] = field(default_factory=list)
+    total: int = 8
+    marks: dict = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------- indikator
@@ -192,6 +191,39 @@ def _htf_lookup(candles: list[Candle], base_min: int, minutes: int, periods: tup
 
 # ---------------------------------------------------------------- detector
 
+STRATEGIES = {
+    "TRENDLINE": "TRENDLINE BOUNCE",
+    "SR": "SUPPORT & RESISTANCE",
+    "DOJI": "DOJI REVERSAL",
+    "RBR": "RALLY BASE RALLY",
+    "DBD": "DROP BASE DROP",
+    "PULLBACK": "TREND PULLBACK EMA",
+}
+# Strategi aktif setiap TF (ikut backtest XAUUSD: kombinasi yang jelas rugi dimatikan).
+# Tukar dengan env SIGNAL_PLAN, cth "M5=PULLBACK,DOJI;H1=SR,TRENDLINE", atau
+# SIGNAL_STRATEGIES untuk guna senarai yang sama di semua TF.
+DEFAULT_PLAN = {
+    "M5": "PULLBACK,DOJI,RBR,DBD",
+    "M15": "PULLBACK,RBR,DBD",
+    "H1": "SR,TRENDLINE,DOJI,RBR,DBD,PULLBACK",
+    "H4": "SR,TRENDLINE,DOJI,RBR,DBD,PULLBACK",
+}
+
+
+def plan_for(tf: str) -> str:
+    if os.environ.get("SIGNAL_STRATEGIES"):
+        return os.environ["SIGNAL_STRATEGIES"]
+    plan = dict(DEFAULT_PLAN)
+    for part in os.environ.get("SIGNAL_PLAN", "").split(";"):
+        if "=" in part:
+            k, v = part.split("=", 1)
+            plan[k.strip().upper()] = v
+    return plan.get(tf, "")
+PIVOT_N = 3  # swing high/low: tertinggi/terendah dalam 3 candle kiri & kanan
+LOOKBACK = 200  # candle untuk cari level S/R dan trendline
+ZONE_MAX_AGE = 100  # candle: zon RBR/DBD lebih lama dianggap basi
+STRONG_CANDLE_ATR = float(os.environ.get("SIGNAL_STRONG_CANDLE_ATR", "0.6"))
+
 
 def _pattern(prev: Candle, cur: Candle, side: str) -> str | None:
     body = abs(cur.c - cur.o)
@@ -213,11 +245,69 @@ def _pattern(prev: Candle, cur: Candle, side: str) -> str | None:
     return None
 
 
+def is_doji(c: Candle, a: float) -> bool:
+    rng = c.h - c.l
+    return rng >= 0.5 * a and abs(c.c - c.o) <= 0.1 * rng
+
+
+def pivots(candles: list[Candle], n: int = PIVOT_N) -> tuple[list[int], list[int]]:
+    """Indeks swing high dan swing low. Pivot pada i hanya 'diketahui' selepas candle i+n tutup."""
+    highs, lows = [], []
+    for i in range(n, len(candles) - n):
+        win = candles[i - n : i + n + 1]
+        if candles[i].h == max(x.h for x in win):
+            highs.append(i)
+        if candles[i].l == min(x.l for x in win):
+            lows.append(i)
+    return highs, lows
+
+
+def base_zones(candles: list[Candle], atrs: list[float | None]) -> list[dict]:
+    """Zon RBR (demand) dan DBD (supply).
+
+    leg-in: candle badan >= 0.8 ATR; base: 1-4 candle badan <= 0.5 ATR (julat base <= 1.2 ATR);
+    leg-out: candle badan >= 1.0 ATR yang tutup melepasi base, arah sama dengan leg-in.
+    Zon = base: proximal = badan tertinggi/terendah base, distal = low/high base.
+    """
+    zones = []
+    for k in range(6, len(candles)):
+        a = atrs[k]
+        if not a:
+            continue
+        out = candles[k]
+        ob = out.c - out.o
+        if abs(ob) < a:
+            continue
+        for nb in range(1, 5):
+            base = candles[k - nb : k]
+            leg = candles[k - nb - 1]
+            lb = leg.c - leg.o
+            if any(abs(x.c - x.o) > 0.5 * a for x in base):
+                break
+            hi, lo = max(x.h for x in base), min(x.l for x in base)
+            if hi - lo > 1.2 * a or abs(lb) < 0.8 * a:
+                continue
+            if ob > 0 and lb > 0 and out.c > hi:
+                zones.append({"kind": "RBR", "side": "BUY", "k": k, "distal": lo,
+                              "proximal": max(max(x.o, x.c) for x in base)})
+                break
+            if ob < 0 and lb < 0 and out.c < lo:
+                zones.append({"kind": "DBD", "side": "SELL", "k": k, "distal": hi,
+                              "proximal": min(min(x.o, x.c) for x in base)})
+                break
+    return zones
+
+
 class Detector:
-    def __init__(self, candles: list[Candle], tf: str = "M15"):
+    def __init__(self, candles: list[Candle], tf: str = "M15", strategies: str | list[str] | None = None):
         self.c = candles
         self.tf = tf
         cfg = self.cfg = TIMEFRAMES[tf]
+        if strategies is None:
+            strategies = plan_for(tf)
+        if isinstance(strategies, str):
+            strategies = [x.strip().upper() for x in strategies.split(",") if x.strip()]
+        self.strategies = strategies
         closes = [x.c for x in candles]
         self.e20 = ema(closes, 20)
         self.e50 = ema(closes, 50)
@@ -225,92 +315,243 @@ class Detector:
         self.atr = atr(candles)
         self.h1 = _htf_lookup(candles, cfg.minutes, cfg.trend, (50, 200))
         self.h4 = _htf_lookup(candles, cfg.minutes, cfg.higher, (cfg.higher_period,))
+        self.trend_label = f"Trend {TF_NAMES[cfg.trend]} sehala"
         self.higher_label = f"Trend {TF_NAMES[cfg.higher]} sehala"
+        self.ph, self.pl = pivots(candles)
+        self.zones = base_zones(candles, self.atr) if {"RBR", "DBD"} & set(strategies) else []
+
+    # ---------------- bantuan
+
+    def bias(self, i: int) -> str | None:
+        t = self.h1[i]
+        if t is None:
+            return None
+        tc, t50, t200 = t
+        if tc > t50 > t200:
+            return "BUY"
+        if tc < t50 < t200:
+            return "SELL"
+        return None
+
+    def optional(self, i: int, side: str) -> list[str]:
+        r, r1, h4 = self.rsi[i], self.rsi[i - 1], self.h4[i]
+        hits = []
+        if h4 is not None and ((h4[0] > h4[1]) if side == "BUY" else (h4[0] < h4[1])):
+            hits.append(self.higher_label)
+        if r is not None and r1 is not None:
+            if (40 <= r <= 70 and r > r1) if side == "BUY" else (30 <= r <= 60 and r < r1):
+                hits.append("RSI momentum " + ("naik" if side == "BUY" else "turun"))
+        return hits
+
+    def _known(self, idx: list[int], i: int) -> list[int]:
+        """Pivot yang dah disahkan pada candle i (tiada lookahead)."""
+        lo = i - LOOKBACK
+        return [p for p in idx if lo <= p <= i - PIVOT_N]
+
+    def levels(self, i: int, side: str) -> list[tuple[float, int]]:
+        """Level S/R (harga, bilangan sentuhan >= 2) dari kluster swing high + low."""
+        a = self.atr[i]
+        pts = sorted([self.c[p].h for p in self._known(self.ph, i)] + [self.c[p].l for p in self._known(self.pl, i)])
+        out, cluster = [], []
+        for x in pts:
+            if cluster and x - cluster[0] > 0.3 * a:
+                if len(cluster) >= 2:
+                    out.append((sum(cluster) / len(cluster), len(cluster)))
+                cluster = []
+            cluster.append(x)
+        if len(cluster) >= 2:
+            out.append((sum(cluster) / len(cluster), len(cluster)))
+        return out
+
+    def touch_level(self, i: int, side: str) -> tuple[float, int] | None:
+        c, a = self.c[i], self.atr[i]
+        best = None
+        for lvl, n in self.levels(i, side):
+            if side == "BUY" and c.l <= lvl + 0.15 * a and c.c > lvl:
+                hit = (lvl, n)
+            elif side == "SELL" and c.h >= lvl - 0.15 * a and c.c < lvl:
+                hit = (lvl, n)
+            else:
+                continue
+            if best is None or hit[1] > best[1]:
+                best = hit
+        return best
+
+    def trendline(self, i: int, side: str) -> tuple[float, tuple] | None:
+        """Garis dari 2 swing terakhir (naik untuk BUY, turun untuk SELL) yang belum dipecahkan."""
+        idx = self._known(self.pl if side == "BUY" else self.ph, i)
+        if len(idx) < 2:
+            return None
+        p1, p2 = idx[-2], idx[-1]
+        price = (lambda k: self.c[k].l) if side == "BUY" else (lambda k: self.c[k].h)
+        y1, y2 = price(p1), price(p2)
+        if p2 - p1 < 5 or (y2 <= y1 if side == "BUY" else y2 >= y1):
+            return None
+        m = (y2 - y1) / (p2 - p1)
+        a = self.atr[i]
+        for k in range(p2 + 1, i):
+            line = y2 + m * (k - p2)
+            if (self.c[k].c < line - 0.1 * a) if side == "BUY" else (self.c[k].c > line + 0.1 * a):
+                return None
+        return y2 + m * (i - p2), (p1, y1, p2, y2)
+
+    # ---------------- strategi
+
+    def _tl(self, i, side):
+        c, a = self.c[i], self.atr[i]
+        tl = self.trendline(i, side)
+        if not tl:
+            return None
+        line, pts = tl
+        touch = c.l <= line + 0.15 * a and c.c > line if side == "BUY" else c.h >= line - 0.15 * a and c.c < line
+        pat = _pattern(self.c[i - 1], c, side)
+        if not (touch and pat):
+            return None
+        sl = min(c.l, line) - 0.3 * a if side == "BUY" else max(c.h, line) + 0.3 * a
+        label = "Sentuhan ke-3 trendline " + ("naik" if side == "BUY" else "turun")
+        return pat, [label, pat], sl, {"line": pts}
+
+    def _sr(self, i, side):
+        c, a = self.c[i], self.atr[i]
+        hit = self.touch_level(i, side)
+        pat = _pattern(self.c[i - 1], c, side)
+        if not (hit and pat):
+            return None
+        lvl, n = hit
+        sl = min(c.l, lvl) - 0.3 * a if side == "BUY" else max(c.h, lvl) + 0.3 * a
+        word = "support" if side == "BUY" else "resistance"
+        return pat, [f"Reject {word} (disentuh {n}x)", pat], sl, {"level": lvl}
+
+    def _doji(self, i, side):
+        c, d, a = self.c[i], self.c[i - 1], self.atr[i]
+        if not is_doji(d, a):
+            return None
+        if side == "BUY" and not (c.c > d.h and c.c > c.o):
+            return None
+        if side == "SELL" and not (c.c < d.l and c.c < c.o):
+            return None
+        where = None
+        hit = self.touch_level(i - 1, side)
+        if hit:
+            where, marks = ("support" if side == "BUY" else "resistance"), {"level": hit[0]}
+        else:
+            tl = self.trendline(i - 1, side)
+            if tl and (d.l <= tl[0] + 0.15 * a if side == "BUY" else d.h >= tl[0] - 0.15 * a):
+                where, marks = "trendline", {"line": tl[1]}
+        if not where:
+            return None
+        sl = d.l - 0.3 * a if side == "BUY" else d.h + 0.3 * a
+        conf = "Candle break high doji" if side == "BUY" else "Candle break low doji"
+        return "Doji + confirmation", [f"Doji di {where}", conf], sl, marks
+
+    @staticmethod
+    def _zone_reject(c: Candle, side: str, prox: float, dist: float, a: float) -> bool:
+        if side == "BUY":
+            return c.l <= prox and c.c > c.o and c.c > (prox + dist) / 2 and c.l > dist - 0.1 * a
+        return c.h >= prox and c.c < c.o and c.c < (prox + dist) / 2 and c.h < dist + 0.1 * a
+
+    def _zone(self, i, side):
+        c, a = self.c[i], self.atr[i]
+        for z in reversed(self.zones):
+            if z["side"] != side or not (i - ZONE_MAX_AGE <= z["k"] <= i - 3):
+                continue
+            prox, dist = z["proximal"], z["distal"]
+            between = self.c[z["k"] + 1 : i]
+            if any((x.c < dist) if side == "BUY" else (x.c > dist) for x in between):
+                continue  # zon dah dipecahkan
+            # Satu signal sahaja setiap zon: langkau kalau candle sebelum ini dah reject dari zon
+            if any(self._zone_reject(x, side, prox, dist, self.atr[z["k"] + 1 + j] or a)
+                   for j, x in enumerate(between) if z["k"] + 1 + j >= z["k"] + 3):
+                continue
+            if self._zone_reject(c, side, prox, dist, a):
+                word = "demand" if side == "BUY" else "supply"
+                sl = dist - 0.3 * a if side == "BUY" else dist + 0.3 * a
+                return (f"Retest zon {word}", [f"Zon {word} {z['kind']} belum dipecahkan",
+                        "Candle reject dari zon"], sl, {"zone": (min(prox, dist), max(prox, dist))})
+        return None
+
+    def _pullback(self, i, side):
+        c, a = self.c[i], self.atr[i]
+        e20, e50 = self.e20[i], self.e50[i]
+        if e20 is None or e50 is None:
+            return None
+        win = self.c[i - 6 : i + 1]
+        prior3 = self.c[i - 3 : i]
+        if side == "BUY":
+            ok = e20 > e50 and min(x.l for x in win) <= e20 and min(x.c for x in win) >= e50 - 0.5 * a and c.c > e20
+            ok = ok and c.c > max(x.h for x in prior3)
+            sl = min(x.l for x in win) - 0.2 * a
+        else:
+            ok = e20 < e50 and max(x.h for x in win) >= e20 and max(x.c for x in win) <= e50 + 0.5 * a and c.c < e20
+            ok = ok and c.c < min(x.l for x in prior3)
+            sl = max(x.h for x in win) + 0.2 * a
+        pat = _pattern(self.c[i - 1], c, side)
+        if not (ok and pat):
+            return None
+        brk = "Break high 3 candle" if side == "BUY" else "Break low 3 candle"
+        return pat, [f"Trend {self.tf} sehala", "Pullback ke EMA20", pat, brk], sl, {}
+
+    # ---------------- utama
 
     def check(self, i: int, symbol: str = "") -> Signal | None:
+        sigs = self.check_all(i, symbol)
+        return sigs[0] if sigs else None
+
+    def check_all(self, i: int, symbol: str = "") -> list[Signal]:
         c = self.c
-        if i < max(PULLBACK_BARS, 3) + 1 or i >= len(c):
-            return None
-        cur, prev = c[i], c[i - 1]
-        e20, e50, a, r, r1 = self.e20[i], self.e50[i], self.atr[i], self.rsi[i], self.rsi[i - 1]
-        h1 = self.h1[i]
-        if None in (e20, e50, a, r, r1, h1) or not a:
-            return None
+        if i < 8 or i >= len(c):
+            return []
+        cur, a = c[i], self.atr[i]
+        if not a or self.rsi[i] is None:
+            return []
         if self.cfg.session and not (SESSION_UTC[0] <= cur.t.hour < SESSION_UTC[1]):
-            return None
-        if cur.h - cur.l < 0.6 * a:
-            return None
-        h1c, h1e50, h1e200 = h1
-        window = c[i - PULLBACK_BARS : i + 1]
-        h4 = self.h4[i]
-        prior3 = c[i - 3 : i]
-
-        if h1c > h1e50 > h1e200 and e20 > e50:
-            side = "BUY"
-            pulled = min(x.l for x in window) <= e20
-            held = min(x.c for x in window) >= e50 - 0.5 * a
-            reclaim = cur.c > e20
-            conf = {
-                "RSI momentum naik": 50 <= r <= 70 and r > r1,
-                "Break high 3 candle": cur.c > max(x.h for x in prior3),
-                self.higher_label: h4 is not None and h4[0] > h4[1],
-            }
-            sl = min(x.l for x in window) - 0.2 * a
-        elif h1c < h1e50 < h1e200 and e20 < e50:
-            side = "SELL"
-            pulled = max(x.h for x in window) >= e20
-            held = max(x.c for x in window) <= e50 + 0.5 * a
-            reclaim = cur.c < e20
-            conf = {
-                "RSI momentum turun": 30 <= r <= 50 and r < r1,
-                "Break low 3 candle": cur.c < min(x.l for x in prior3),
-                self.higher_label: h4 is not None and h4[0] < h4[1],
-            }
-            sl = max(x.h for x in window) + 0.2 * a
-        else:
-            return None
-
-        if not (pulled and held and reclaim):
-            return None
-        pattern = _pattern(prev, cur, side)
-        if not pattern:
-            return None
-        hits = [k for k, v in conf.items() if v]
-        if len(hits) < MIN_CONFLUENCES:
-            return None
-        entry = cur.c
-        risk = abs(entry - sl)
-        if not (0.5 * a <= risk <= 3 * a):
-            return None
-        sign = 1 if side == "BUY" else -1
-        return Signal(
-            symbol=symbol,
-            side=side,
-            time=cur.t.strftime("%Y-%m-%d %H:%M"),
-            entry=entry,
-            sl=sl,
-            tp1=entry + sign * risk,
-            tp2=entry + sign * 2 * risk,
-            grade="A+" if len(hits) == 3 else "A",
-            pattern=pattern,
-            confluences=hits,
-            index=i,
-            tp3=entry + sign * 3 * risk,
-            atr=a,
-            tf=self.tf,
-        )
+            return []
+        strong = cur.h - cur.l >= STRONG_CANDLE_ATR * a  # candle confirmation mesti kuat (kecuali retest zon)
+        side = self.bias(i)
+        if not side:
+            return []
+        funcs = {"TRENDLINE": self._tl, "SR": self._sr, "DOJI": self._doji,
+                 "RBR": self._zone, "DBD": self._zone, "PULLBACK": self._pullback}
+        out = []
+        for name in self.strategies:
+            if name == "RBR" and side != "BUY" or name == "DBD" and side != "SELL":
+                continue
+            if not strong and name not in ("RBR", "DBD"):
+                continue
+            res = funcs[name](i, side)
+            if not res:
+                continue
+            pattern, core, sl, marks = res
+            opt = self.optional(i, side)
+            if len(opt) < min(MIN_CONFLUENCES, 2):
+                continue
+            entry = cur.c
+            risk = abs(entry - sl)
+            if not (0.5 * a <= risk <= 3 * a):
+                continue
+            sign = 1 if side == "BUY" else -1
+            core = [self.trend_label] + core
+            out.append(Signal(
+                symbol=symbol, side=side, time=cur.t.strftime("%Y-%m-%d %H:%M"), entry=entry, sl=sl,
+                tp1=entry + sign * risk, tp2=entry + sign * 2 * risk,
+                grade="A+" if len(opt) == 2 else "A", pattern=pattern, confluences=opt, index=i,
+                tp3=entry + sign * 3 * risk, atr=a, tf=self.tf, strategy=name, core=core,
+                total=len(core) + 2, marks=marks,
+            ))
+        return out
 
 
-def scan(candles: list[Candle], symbol: str = "", tf: str = "M15") -> list[Signal]:
-    """Imbas semua candle (untuk backtest) dengan cooldown sama arah."""
-    det = Detector(candles, tf)
+def scan(candles: list[Candle], symbol: str = "", tf: str = "M15", strategies=None) -> list[Signal]:
+    """Imbas semua candle (untuk backtest) dengan cooldown per strategi + arah."""
+    det = Detector(candles, tf, strategies)
     out: list[Signal] = []
-    last: dict[str, int] = {}
+    last: dict[tuple, int] = {}
     for i in range(len(candles)):
-        s = det.check(i, symbol)
-        if s and i - last.get(s.side, -10**9) > COOLDOWN_BARS:
-            out.append(s)
-            last[s.side] = i
+        for s in det.check_all(i, symbol):
+            key = (s.strategy, s.side)
+            if i - last.get(key, -10**9) > COOLDOWN_BARS:
+                out.append(s)
+                last[key] = i
     return out
 
 
@@ -397,8 +638,6 @@ def _decimals(symbol: str) -> int:
 
 
 BRAND = os.environ.get("SIGNAL_BRAND", "ZIQFX AI SIGNAL")
-CORE_CHECKS = 5  # trend TF besar, trend TF entry, pullback, candle confirmation, sesi/kekuatan candle
-TOTAL_CHECKS = CORE_CHECKS + 3
 HARI = ["ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU", "AHAD"]
 BULAN = ["JANUARI", "FEBRUARI", "MAC", "APRIL", "MEI", "JUN", "JULAI", "OGOS",
          "SEPTEMBER", "OKTOBER", "NOVEMBER", "DISEMBER"]
@@ -423,7 +662,11 @@ def signal_myt(s: Signal) -> dt.datetime:
 
 
 def ai_score(s: Signal) -> int:
-    return round((CORE_CHECKS + len(s.confluences)) / TOTAL_CHECKS * 100)
+    return round(passed(s) / s.total * 100)
+
+
+def passed(s: Signal) -> int:
+    return len(s.core) + len(s.confluences)
 
 
 def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
@@ -455,11 +698,12 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         f"🛑 STOP LOSS: -{rp} PIPS ({s.sl:.{d}f})",
         "",
         "🤖 <b>AI ANALYTICS</b>",
-        f"🎯 AI Score: {ai_score(s)}/100 ({CORE_CHECKS + len(s.confluences)}/{TOTAL_CHECKS} confirmation)",
+        f"🎯 AI Score: {ai_score(s)}/100 ({passed(s)}/{s.total} confirmation)",
+        f"🔥 Strategy: {STRATEGIES.get(s.strategy, s.strategy)} ({s.tf})",
         f"🕯 Pattern: {e(s.pattern)}",
         f"📈 Trend: {trend_text(s)} sehala",
-        f"🔥 Strategy: TREND PULLBACK {s.tf}",
     ]
+    lines += [f"✅ {e(x)}" for x in s.core + s.confluences if x != s.pattern and not x.startswith("Trend ")]
     if comment:
         lines += [f"🧠 {e(comment.strip()[:300])}"]
     lines += [
@@ -626,7 +870,20 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
                 xytext=(0, -14 if s.side == "BUY" else 8), textcoords="offset points",
                 color=up if s.side == "BUY" else dn, ha="center", fontsize=12)
     ax.set_xlim(-1, n + 14)
-    ax.set_title(f"{s.symbol} {s.tf}  {s.side}  ({s.pattern})", color="white")
+    n0 = start
+    if "level" in s.marks:
+        ax.axhline(s.marks["level"], color="#c792ea", lw=1.2, alpha=0.8)
+        ax.text(1, s.marks["level"], " S/R", color="#c792ea", va="bottom", fontsize=8)
+    if "zone" in s.marks:
+        lo_z, hi_z = s.marks["zone"]
+        ax.axhspan(lo_z, hi_z, color="#26a69a" if s.side == "BUY" else "#ef5350", alpha=0.18)
+    if "line" in s.marks:
+        p1, y1, p2, y2 = s.marks["line"]
+        m = (y2 - y1) / (p2 - p1)
+        x0 = max(p1, n0)
+        ax.plot([x0 - n0, n - 1], [y1 + m * (x0 - p1), y1 + m * (end - 1 - p1)], color="#c792ea", lw=1.4)
+    title = f"{s.symbol} {s.tf}  {s.side}  {STRATEGIES.get(s.strategy, s.strategy)}"
+    ax.set_title(title, color="white")
     ax.tick_params(colors="#9aa0a6")
     ticks = list(range(0, n, max(1, n // 6)))
     ax.set_xticks(ticks, [view[k].t.strftime("%d/%m %H:%M") for k in ticks], fontsize=7)

@@ -18,7 +18,8 @@ def mk(i, o, h, l, c):
 def sig(**kw):
     base = dict(symbol="XAU/USD", side="BUY", time="2026-12-01 09:00", entry=2000.0, sl=1990.0,
                 tp1=2010.0, tp2=2020.0, grade="A+", pattern="Bullish Engulfing",
-                confluences=["RSI momentum naik"], index=5)
+                confluences=["RSI momentum naik"], index=5,
+                core=["Trend H1 sehala", "Trend M15 sehala", "Pullback ke EMA20", "Bullish Engulfing", "Break high 3 candle"])
     base.update(kw)
     return A.Signal(**base)
 
@@ -241,7 +242,7 @@ def test_timeframe_config_and_labels():
     s = sig(tf="H1", confluences=["Trend D1 sehala"])
     assert A.trend_text(s) == "D1 + H4 + H1"
     msg = A.format_message(s, number=1)
-    assert "TF H1" in msg and "TREND PULLBACK H1" in msg
+    assert "TF H1" in msg and "Strategy: TREND PULLBACK EMA (H1)" in msg
     assert A.signal_key(s) == "XAU/USD|H1|BUY|2026-12-01 09:00"
 
 
@@ -272,3 +273,91 @@ def test_conflicts_blocks_opposite_side_only():
 
 def test_main_rejects_unknown_timeframe():
     assert A.main(["--dry-run", "--timeframes", "M1"]) == 2
+
+
+# ---------------------------------------------------------------- strategi baru
+
+
+def flat(n, price=100.0):
+    return [A.Candle(T0 + dt.timedelta(minutes=15 * i), price, price + 1, price - 1, price) for i in range(n)]
+
+
+def test_is_doji():
+    assert A.is_doji(A.Candle(T0, 10, 11, 9, 10.05), 2.0)
+    assert not A.is_doji(A.Candle(T0, 10, 11, 9, 10.8), 2.0)
+    assert not A.is_doji(A.Candle(T0, 10, 10.2, 9.9, 10), 2.0)  # terlalu kecil
+
+
+def test_pivots_find_swing_points():
+    cs = flat(15)
+    cs[7] = A.Candle(cs[7].t, 100, 105, 99, 100)
+    cs[10] = A.Candle(cs[10].t, 100, 101, 95, 100)
+    highs, lows = A.pivots(cs)
+    assert 7 in highs and 10 in lows
+
+
+def _det(cs, **attrs):
+    d = A.Detector.__new__(A.Detector)
+    d.c, d.tf = cs, "M15"
+    d.atr = [2.0] * len(cs)
+    for k, v in attrs.items():
+        setattr(d, k, v)
+    return d
+
+
+def test_levels_cluster_needs_two_touches():
+    cs = flat(60)
+    d = _det(cs, ph=[10, 30], pl=[20])
+    cs[10] = A.Candle(cs[10].t, 100, 110.0, 99, 100)
+    cs[30] = A.Candle(cs[30].t, 100, 110.3, 99, 100)
+    cs[20] = A.Candle(cs[20].t, 100, 101, 90, 100)
+    lv = d.levels(59, "BUY")
+    assert len(lv) == 1 and abs(lv[0][0] - 110.15) < 1e-9 and lv[0][1] == 2
+
+
+def test_trendline_projection_and_break():
+    cs = flat(40)
+    cs[10] = A.Candle(cs[10].t, 100, 101, 90, 100)
+    cs[20] = A.Candle(cs[20].t, 100, 101, 95, 100)
+    d = _det(cs, pl=[10, 20], ph=[])
+    val, pts = d.trendline(30, "BUY")
+    assert abs(val - 100.0) < 1e-9 and pts == (10, 90, 20, 95)
+    cs[25] = A.Candle(cs[25].t, 90, 91, 89, 90)  # tutup bawah garis = trendline patah
+    assert d.trendline(30, "BUY") is None
+
+
+def test_base_zones_rbr_and_dbd():
+    a = [2.0] * 12
+    c = lambda i, o, h, l, cl: A.Candle(T0 + dt.timedelta(minutes=15 * i), o, h, l, cl)  # noqa: E731,E741
+    cs = [c(i, 100, 100.5, 99.5, 100) for i in range(6)]
+    cs += [c(6, 100, 102.2, 99.9, 102), c(7, 102, 102.6, 101.6, 102.3), c(8, 102.3, 105, 102.2, 104.8)]
+    zones = A.base_zones(cs, a)
+    assert zones and zones[0]["kind"] == "RBR" and zones[0]["distal"] == 101.6 and zones[0]["proximal"] == 102.3
+    cs2 = [c(i, 100, 100.5, 99.5, 100) for i in range(6)]
+    cs2 += [c(6, 100, 100.1, 97.8, 98), c(7, 98, 98.4, 97.4, 97.7), c(8, 97.7, 97.8, 95, 95.2)]
+    z2 = A.base_zones(cs2, a)
+    assert z2 and z2[0]["kind"] == "DBD" and z2[0]["distal"] == 98.4 and z2[0]["proximal"] == 97.7
+
+
+def test_zone_reject_rule():
+    assert A.Detector._zone_reject(A.Candle(T0, 102.4, 103, 101.8, 102.6), "BUY", 102.3, 101.6, 2.0)
+    assert not A.Detector._zone_reject(A.Candle(T0, 102.4, 103, 101.0, 101.9), "BUY", 102.3, 101.6, 2.0)
+
+
+def test_plan_for_env(monkeypatch):
+    monkeypatch.delenv("SIGNAL_STRATEGIES", raising=False)
+    monkeypatch.setenv("SIGNAL_PLAN", "M5=SR")
+    assert A.plan_for("M5") == "SR" and A.plan_for("H1") == A.DEFAULT_PLAN["H1"]
+    monkeypatch.setenv("SIGNAL_STRATEGIES", "DOJI")
+    assert A.plan_for("H4") == "DOJI"
+
+
+def test_scan_smoke_all_strategies():
+    import math
+    cs = [A.Candle(T0 + dt.timedelta(minutes=15 * i), 100 + 5 * math.sin(i / 7) + i * 0.05,
+                   102 + 5 * math.sin(i / 7) + i * 0.05, 98 + 5 * math.sin(i / 7) + i * 0.05,
+                   100.5 + 5 * math.sin(i / 7) + i * 0.05) for i in range(1500)]
+    sigs = A.scan(cs, "XAU/USD", "M15", list(A.STRATEGIES))
+    for s in sigs:
+        assert s.strategy in A.STRATEGIES and s.core and (s.sl < s.entry) == (s.side == "BUY")
+        assert A.visible_len(A.format_message(s)) <= A.CAPTION_LIMIT
