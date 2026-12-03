@@ -49,7 +49,7 @@ def test_resample_to_h1():
 def test_htf_uses_only_closed_bars():
     cs = [mk(i, 1, 1, 1, float(i)) for i in range(8)]
     with mock.patch.object(A, "ema", lambda v, p: list(v)):
-        res = A._htf_lookup(cs, 60, (50,))
+        res = A._htf_lookup(cs, 15, 60, (50,))
     assert res[2] is None  # H1 pertama belum tutup
     assert res[3] == (3.0, 3.0)  # tutup tepat pada candle ke-4
     assert res[6] == (3.0, 3.0)
@@ -227,3 +227,48 @@ def test_main_requires_signal_chat(monkeypatch):
     monkeypatch.delenv("TELEGRAM_SIGNAL_CHAT_ID", raising=False)
     monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "x")
     assert A.main([]) == 2
+
+
+def test_week_resample_starts_sunday():
+    sun = dt.datetime(2026, 11, 29, 22, 0, tzinfo=UTC)  # Ahad malam
+    cs = [A.Candle(sun + dt.timedelta(hours=h), 1, 2, 0.5, 1.5) for h in (0, 30, 7 * 24)]
+    w = A.resample(cs, A.WEEK)
+    assert [c.t.weekday() for c in w] == [6, 6] and len(w) == 2
+
+
+def test_timeframe_config_and_labels():
+    assert set(A.TIMEFRAMES) == {"M5", "M15", "H1", "H4"}
+    s = sig(tf="H1", confluences=["Trend D1 sehala"])
+    assert A.trend_text(s) == "D1 + H4 + H1"
+    msg = A.format_message(s, number=1)
+    assert "TF H1" in msg and "TREND PULLBACK H1" in msg
+    assert A.signal_key(s) == "XAU/USD|H1|BUY|2026-12-01 09:00"
+
+
+def test_open_record_tracks_after_signal_candle_closes():
+    rec = A.open_record(sig(tf="H1", time="2026-12-01 00:00", tp3=2030.0), 1)
+    assert rec["expire_h"] == 72 and rec["tf"] == "H1"
+    # Candle M5 dalam tempoh candle H1 signal tak dikira
+    assert A.track(rec, [bar(2, 2050, 1950)], T0) == []  # 00:30, masih dalam candle H1
+    assert A.track(rec, [bar(4, 2011, 2001)], T0) == [("TP1", 2010.0)]  # 01:00
+
+
+def test_fresh_signals_respects_tf_max_age():
+    cs = [A.Candle(T0 + dt.timedelta(minutes=5 * i), 10, 11, 9, 10) for i in range(40)]
+    now = cs[-1].t + dt.timedelta(minutes=5 + 20)  # 20 minit selepas tutup: M5 dah basi (max 12)
+
+    def fake_check(self, i, symbol=""):
+        return sig(time=self.c[i].t.strftime("%Y-%m-%d %H:%M"), index=i, tf=self.tf)
+
+    with mock.patch.object(A.Detector, "check", fake_check):
+        assert A.fresh_signals(cs, "XAU/USD", now, set(), "M5") == []
+
+
+def test_conflicts_blocks_opposite_side_only():
+    state = {"open": [{"symbol": "XAU/USD", "side": "SELL"}]}
+    assert A.conflicts(state, sig(side="BUY"))
+    assert not A.conflicts(state, sig(side="SELL"))
+
+
+def test_main_rejects_unknown_timeframe():
+    assert A.main(["--dry-run", "--timeframes", "M1"]) == 2

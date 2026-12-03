@@ -37,17 +37,27 @@ python -m pytest telegram_bot/tests -q
 
 # Auto Signal: Setup Confirmation Kuat → Group Indicator
 
-`auto_signal.py` imbas chart **XAUUSD (gold) sahaja** M15 setiap 15 minit (GitHub Actions). Bila jumpa setup, ia hantar **gambar chart (EMA, entry, SL, TP) + caption** ke group indicator.
+`auto_signal.py` imbas chart **XAUUSD (gold) sahaja** pada **M5, M15, H1 dan H4** setiap 5 minit (GitHub Actions). Bila jumpa setup, ia hantar **gambar chart (EMA, entry, SL, TP) + caption** ke group indicator.
+
+## Multi-timeframe
+| TF entry | Bias trend (EMA50/200) | Confluence TF besar | Sesi | Jejak TP/SL |
+|---|---|---|---|---|
+| M5 | M15 | H1 | London/NY | 8 jam |
+| M15 | H1 | H4 | London/NY | 24 jam |
+| H1 | H4 | D1 | 24 jam | 3 hari |
+| H4 | D1 | W1 (EMA20) | 24 jam | 7 hari |
+
+Kalau masih ada signal terbuka arah bertentangan, signal baru dilangkau (elak BUY dan SELL serentak). TP/SL dijejak guna candle M5.
 
 ## Rules setup (BUY; SELL ialah sebaliknya)
 **Wajib semua:**
-1. Trend H1: close > EMA50 > EMA200
-2. Trend M15: EMA20 > EMA50
+1. Trend TF bias: close > EMA50 > EMA200
+2. Trend TF entry: EMA20 > EMA50
 3. Pullback ke EMA20 dalam 6 candle terakhir (tak tutup jauh bawah EMA50)
 4. Candle confirmation: Bullish Engulfing atau Bullish Pin Bar, tutup semula atas EMA20
-5. Candle kuat (range ≥ 0.6 ATR), dalam sesi London/NY (07:00-20:00 UTC)
+5. Candle kuat (range ≥ 0.6 ATR); M5/M15 dalam sesi London/NY (07:00-20:00 UTC)
 
-**Confluence (default wajib 3/3 = Gred A+):** RSI 50-70 dan naik · close break high 3 candle · trend H4 sehala
+**Confluence (default wajib 3/3):** RSI 50-70 dan naik · close break high 3 candle · trend TF paling besar sehala
 
 SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah "🧠 Analisis AI" 1-2 ayat.
 
@@ -77,16 +87,16 @@ Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke 
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu
 ```bash
-TWELVEDATA_API_KEY=... python telegram_bot/backtest_signal.py --symbols XAU/USD,EUR/USD
-SIGNAL_MIN_CONFLUENCES=2 python telegram_bot/backtest_signal.py --symbols XAU/USD
+TWELVEDATA_API_KEY=... python telegram_bot/backtest_signal.py --tf M5
+TWELVEDATA_API_KEY=... python telegram_bot/backtest_signal.py --tf H1
 ```
 Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
 
 Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
 
-Nota: workflow jalan lebih kurang 1,200 kali sebulan. Repo private ada had 2,000 minit percuma sebulan, dan setiap run makan lebih kurang 1 minit.
+Nota: workflow jalan setiap 5 minit. Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: lebih kurang 300 request sehari (had percuma 800).

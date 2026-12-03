@@ -2,8 +2,9 @@ name: Telegram auto signal (group indicator)
 
 on:
   schedule:
-    # Setiap 15 minit, 2 minit selepas candle M15 tutup, 07:00-20:59 UTC (15:00-04:59 MYT), Isnin-Jumaat
-    - cron: "2,17,32,47 7-20 * * 1-5"
+    # Setiap 5 minit (1 minit selepas candle M5 tutup), Isnin-Jumaat. M5/M15 hanya release dalam
+    # sesi London/NY; H1/H4 sepanjang hari. GitHub boleh lewat beberapa minit pada waktu sibuk.
+    - cron: "1-59/5 * * * 1-5"
   workflow_dispatch: {}
 
 concurrency:
@@ -36,6 +37,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SIGNAL_SYMBOLS: XAU/USD
           SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
+          SIGNAL_TIMEFRAMES: ${{ vars.SIGNAL_TIMEFRAMES || 'M5,M15,H1,H4' }}
           SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '3' }}
       - if: always()
         uses: actions/cache/save@v4
