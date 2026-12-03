@@ -361,3 +361,78 @@ def test_scan_smoke_all_strategies():
     for s in sigs:
         assert s.strategy in A.STRATEGIES and s.core and (s.sl < s.entry) == (s.side == "BUY")
         assert A.visible_len(A.format_message(s)) <= A.CAPTION_LIMIT
+
+
+# ---------------------------------------------------------------- breakout + scalping + trend map
+
+
+def test_candle_trend():
+    up = [A.Candle(T0 + dt.timedelta(minutes=5 * i), i, i + 1, i - 1, i + 0.5) for i in range(80)]
+    down = [A.Candle(c.t, -c.o, -c.l, -c.h, -c.c) for c in up]
+    assert A.candle_trend(up) == "BUY" and A.candle_trend(down) == "SELL"
+    assert A.candle_trend(up[:30]) is None
+
+
+def test_trend_map_covers_all_tfs():
+    import math
+    m5 = [A.Candle(T0 + dt.timedelta(minutes=5 * i), 100 + i * 0.01, 101 + i * 0.01, 99 + i * 0.01, 100 + i * 0.01)
+          for i in range(3000)]
+    h1 = [A.Candle(T0 + dt.timedelta(hours=i), 200 - i * 0.1, 201 - i * 0.1, 199 - i * 0.1, 200 - i * 0.1 + 0.01 * math.sin(i))
+          for i in range(3000)]
+    now = h1[-1].t + dt.timedelta(days=1)
+    tm = A.trend_map({"5min": m5, "1h": h1}, now)
+    assert list(tm) == ["M5", "M15", "H1", "H4", "D1"]
+    assert tm["M5"] == "BUY" and tm["H4"] == "SELL" and tm["D1"] == "SELL"
+
+
+def test_breakout_range():
+    cs = [A.Candle(T0 + dt.timedelta(minutes=15 * i), 100, 101, 99, 100) for i in range(30)]
+    cs[29] = A.Candle(cs[29].t, 100.2, 102.6, 100.1, 102.5)
+    d = _det(cs, ph=[], pl=[])
+    res = d._breakout(29, "BUY")
+    assert res and res[1][0] == "Breakout range 20 candle" and res[3] == {"level": 101}
+    assert abs(res[2] - (100.1 - 0.6)) < 1e-9
+    assert d._breakout(29, "SELL") is None
+    cs[29] = A.Candle(cs[29].t, 100.2, 105, 100.1, 104.9)  # dah lari > 1 ATR dari level
+    assert d._breakout(29, "BUY") is None
+
+
+def _scalp_det(local, bias, tf="M5"):
+    cs = [A.Candle(T0 + dt.timedelta(minutes=5 * i), 100, 103, 97, 100) for i in range(20)]
+    cs = [A.Candle(c.t.replace(hour=10), c.o, c.h, c.l, c.c) for c in cs]
+    d = _det(cs, tf=tf, cfg=A.TIMEFRAMES[tf], rsi=[50.0] * 20, strategies=["PULLBACK", "SR"])
+    d.atr = [4.0] * 20
+    d.bias = lambda i: bias
+    d.local_trend = lambda i: local
+    d.optional = lambda i, side: [f"RSI momentum {'naik' if side == 'BUY' else 'turun'}", "Trend H1 sehala"]
+    d.trend_label = "Trend M15 sehala"
+    sl = lambda side: 100 + (4 if side == "SELL" else -4)  # noqa: E731
+    d._pullback = lambda i, side: ("Bearish Pin Bar", ["x"], sl(side), {})
+    d._sr = lambda i, side: ("Bearish Pin Bar", ["y"], sl(side), {})
+    return d
+
+
+def test_scalping_mode_when_small_tf_opposes_big_tf():
+    sigs = _scalp_det("SELL", "BUY").check_all(19)
+    assert [s.strategy for s in sigs] == ["PULLBACK"]  # SR tak dibenarkan scalping
+    s = sigs[0]
+    assert s.mode == "SCALPING" and s.side == "SELL"
+    assert s.confluences == ["RSI momentum turun"] and s.total == len(s.core) + 1
+    assert abs(s.tp2 - (100 - 1.5 * 4)) < 1e-9 and abs(s.tp3 - (100 - 2 * 4)) < 1e-9
+    assert A.expire_hours(s) == 4
+
+
+def test_no_scalping_on_h1_and_normal_when_aligned():
+    assert _scalp_det("SELL", "BUY", tf="H1").check_all(19) == []
+    sigs = _scalp_det("BUY", "BUY").check_all(19)
+    assert {s.mode for s in sigs} == {"NORMAL"} and {s.side for s in sigs} == {"BUY"}
+
+
+def test_format_scalping_and_trend_map():
+    s = sig(mode="SCALPING", side="SELL", entry=2000.0, sl=2010.0, tp1=1990.0, tp2=1985.0, tp3=1980.0, tf="M5",
+            trends={"M5": "SELL", "M15": "SELL", "H1": "BUY", "H4": "BUY", "D1": None})
+    msg = A.format_message(s)
+    assert "SELL SCALP ⚡" in msg and "| ⚡ SCALPING" in msg
+    assert "TP2: +150 PIPS" in msg and "TP3: +200 PIPS" in msg
+    assert "📈 Trend: M5 🔴 | M15 🔴 | H1 🟢 | H4 🟢 | D1 ⚪" in msg
+    assert "Scalping lawan trend M15" in msg

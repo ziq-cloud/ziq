@@ -23,9 +23,11 @@ import auto_signal as A
 
 
 def simulate(candles: list[A.Candle], s: A.Signal) -> dict:
-    hold = A.TIMEFRAMES[s.tf].expire_h * 60 // A.TIMEFRAMES[s.tf].minutes
-    """Pulangkan hasil dalam R untuk 2 cara urus: fixed 2R dan TP1+BE."""
+    """Pulangkan hasil dalam R untuk 2 cara urus: fixed TP2 dan TP1+BE."""
+    hold = A.expire_hours(s) * 60 // A.TIMEFRAMES[s.tf].minutes
     buy = s.side == "BUY"
+    risk = abs(s.entry - s.sl)
+    r1, r2 = abs(s.tp1 - s.entry) / risk, abs(s.tp2 - s.entry) / risk
     fixed = None
     split = None
     tp1_hit = False
@@ -38,29 +40,28 @@ def simulate(candles: list[A.Candle], s: A.Signal) -> dict:
             if hit_sl:
                 fixed = -1.0
             elif hit_tp2:
-                fixed = 2.0
+                fixed = r2
         if split is None:
             if not tp1_hit:
                 if hit_sl:
                     split = -1.0
                 elif hit_tp2:
-                    split = 1.5
+                    split = 0.5 * r1 + 0.5 * r2
                 elif hit_tp1:
                     tp1_hit = True
             else:
                 if be:
-                    split = 0.5
+                    split = 0.5 * r1
                 elif hit_tp2:
-                    split = 1.5
+                    split = 0.5 * r1 + 0.5 * r2
         if fixed is not None and split is not None:
             break
     last = candles[min(len(candles) - 1, s.index + hold)].c
-    risk = abs(s.entry - s.sl)
     open_r = ((last - s.entry) if buy else (s.entry - last)) / risk
     if fixed is None:
         fixed = open_r
     if split is None:
-        split = 0.5 + 0.5 * open_r if tp1_hit else open_r
+        split = 0.5 * r1 + 0.5 * open_r if tp1_hit else open_r
     return {"fixed_2r": fixed, "tp1_be": split}
 
 

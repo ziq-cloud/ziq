@@ -60,18 +60,28 @@ Semua strategi: wajib sehala dengan trend TF bias (close > EMA50 > EMA200 untuk 
 | `RBR` | Rally Base Rally | Zon demand (rally ≥0.8 ATR, base 1-4 candle kecil, rally ≥1 ATR); retest zon + candle reject, 1 signal setiap zon | Bawah base − 0.3 ATR |
 | `DBD` | Drop Base Drop | Zon supply (drop, base, drop); retest + candle reject, SELL sahaja | Atas base + 0.3 ATR |
 | `PULLBACK` | Trend pullback EMA | Pullback ke EMA20 + engulfing/pin bar + break high 3 candle | Bawah swing pullback |
+| `BREAKOUT` | Breakout | Candle kuat (badan ≥ 60%) tutup pecah level S/R atau high range 20 candle (range ≤ 4 ATR), tak lebih 1 ATR dari level | Bawah candle breakout − 0.3 ATR |
 
 TP1/TP2/TP3 = 1R/2R/3R.
+
+### Trend setiap TF + Scalping
+Setiap signal tunjuk trend M5, M15, H1, H4, D1 (🟢 BUY / 🔴 SELL / ⚪ sideways; close & EMA20 vs EMA50).
+
+Bila **TF kecil (M5/M15) lawan trend TF besar** (cth H1 BUY tapi M5 SELL), setup jadi **⚡ SCALPING** ikut arah TF kecil:
+- TP lebih dekat: TP1/TP2/TP3 = 1R/1.5R/2R
+- Dijejak 4 jam (M5) / 8 jam (M15) sahaja
+- Hanya strategi PULLBACK, RBR, DBD (backtest: breakout/SR/trendline lawan trend rugi)
+- Matikan dengan Variable `SIGNAL_SCALPING=0`
 
 ### Strategi aktif setiap TF (ikut backtest)
 | TF | Strategi | Backtest XAUUSD (spread 0.50 ditolak) |
 |---|---|---|
-| M5 | PULLBACK, DOJI, RBR, DBD | 109 signal (Ogos-Dis 2026), win 48%, +29R |
-| M15 | PULLBACK, RBR, DBD | 12 signal, win 58%, +9R |
-| H1 | SR, TRENDLINE, DOJI, RBR, DBD, PULLBACK | 225 signal (Sep 2025-Dis 2026), win 40%, +28R |
-| H4 | semua | 21 signal, win 48%, +9R |
+| M5 | PULLBACK, RBR, DBD (+ scalping) | 76 signal (Ogos-Dis 2026), win 53%, +34R |
+| M15 | PULLBACK, RBR, DBD (+ scalping) | 19 signal, win 63%, +14R |
+| H1 | SR, BREAKOUT, TRENDLINE, DOJI, RBR, DBD, PULLBACK | 353 signal (Sep 2025-Dis 2026), win 39%, +42R |
+| H4 | semua | 32 signal, win 50%, +16R |
 
-SR dan TRENDLINE dimatikan pada M5/M15 sebab rugi teruk dalam backtest (SR M5: 397 signal, win 17%, −104R). Tukar dengan Variable `SIGNAL_PLAN`, cth `M5=PULLBACK,DOJI;H1=SR`.
+SR, TRENDLINE, DOJI dan BREAKOUT dimatikan pada M5/M15 sebab rugi atau kosong dalam backtest (SR M5: 379 signal, win 17%; breakout M5: 325 signal, lebih kurang breakeven). Tukar dengan Variable `SIGNAL_PLAN`, cth `M5=PULLBACK,DOJI;H1=SR`.
 
 
 ## Format (gaya channel signal Telegram)
@@ -112,4 +122,4 @@ Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
 
 Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
 
-Nota: workflow jalan setiap 5 minit. Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: lebih kurang 400 request sehari (had percuma 800).
+Nota: workflow jalan setiap 5 minit. Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: 2 request setiap run, lebih kurang 580 sehari (had percuma 800).
