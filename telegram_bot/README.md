@@ -59,7 +59,7 @@ Kalau masih ada signal terbuka arah bertentangan, signal baru dilangkau (elak BU
 
 **Confluence (default wajib 3/3):** RSI 50-70 dan naik · close break high 3 candle · trend TF paling besar sehala
 
-SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah "🧠 Analisis AI" 1-2 ayat.
+SL: bawah swing pullback − 0.2 ATR. TP1/TP2/TP3 = 1R/2R/3R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah "🧠 Analisis AI" 1-2 ayat.
 
 ## Format (gaya channel signal Telegram)
 ```
@@ -99,4 +99,4 @@ Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
 
 Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
 
-Nota: workflow jalan setiap 5 minit. Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: lebih kurang 300 request sehari (had percuma 800).
+Nota: workflow jalan setiap 5 minit. Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: lebih kurang 400 request sehari (had percuma 800).
