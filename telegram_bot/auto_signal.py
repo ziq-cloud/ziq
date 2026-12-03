@@ -27,6 +27,7 @@ Guna --dry-run untuk cetak signal tanpa hantar.
 from __future__ import annotations
 
 import argparse
+import html
 import datetime as dt
 import json
 import os
@@ -71,6 +72,8 @@ class Signal:
     pattern: str
     confluences: list[str]
     index: int = -1
+    tp3: float = 0.0
+    atr: float = 0.0
 
 
 # ---------------------------------------------------------------- indikator
@@ -260,6 +263,8 @@ class Detector:
             pattern=pattern,
             confluences=hits,
             index=i,
+            tp3=entry + sign * 3 * risk,
+            atr=a,
         )
 
 
@@ -352,9 +357,14 @@ def _decimals(symbol: str) -> int:
     return 5
 
 
-BRAND = os.environ.get("SIGNAL_BRAND", "AI SIGNAL")
+BRAND = os.environ.get("SIGNAL_BRAND", "AI GOLD SIGNAL")
+STRATEGY = "TREND PULLBACK M15"
 CORE_CHECKS = 5  # trend H1, trend M15, pullback, candle confirmation, sesi/kekuatan candle
+TOTAL_CHECKS = CORE_CHECKS + 3
 MAX_TRACK_HOURS = 24
+HARI = ["ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU", "AHAD"]
+BULAN = ["JANUARI", "FEBRUARI", "MAC", "APRIL", "MEI", "JUN", "JULAI", "OGOS",
+         "SEPTEMBER", "OKTOBER", "NOVEMBER", "DISEMBER"]
 
 
 def pip_size(symbol: str) -> float:
@@ -370,87 +380,113 @@ def pips(symbol: str, diff: float) -> int:
     return round(diff / pip_size(symbol))
 
 
-def format_message(s: Signal, comment: str = "") -> str:
+def signal_myt(s: Signal) -> dt.datetime:
+    """Masa candle confirmation TUTUP, dalam MYT."""
+    return dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=INTERVAL_MIN, hours=8)
+
+
+def ai_score(s: Signal) -> int:
+    return round((CORE_CHECKS + len(s.confluences)) / TOTAL_CHECKS * 100)
+
+
+def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
+    """Mesej signal gaya channel Telegram (HTML parse_mode)."""
     d = _decimals(s.symbol)
     sym = s.symbol.replace("/", "")
-    icon = "🟢" if s.side == "BUY" else "🔴"
-    myt = dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=INTERVAL_MIN, hours=8)
-    risk = pips(s.symbol, abs(s.entry - s.sl))
-    total = CORE_CHECKS + 3
-    score = CORE_CHECKS + len(s.confluences)
+    e = html.escape
+    buy = s.side == "BUY"
+    myt = signal_myt(s)
+    risk = abs(s.entry - s.sl)
+    zone = max(s.atr * 0.1, pip_size(s.symbol) * 5)
+    rp = pips(s.symbol, risk)
+    lo, hi = s.entry - zone, s.entry + zone
     lines = [
-        f"🤖 {BRAND}",
+        f"🤖🔥 <b>{e(BRAND)} KE-{number} ({BULAN[myt.month - 1][:3]} {myt.year})</b> 🤖",
         "",
-        f"{icon} {sym} {s.side} NOW @ {s.entry:.{d}f}",
+        f"📅 <b>{myt.day:02d} {BULAN[myt.month - 1]} {myt.year} | {HARI[myt.weekday()]}</b> 📡",
+        f"⏰ {myt:%H:%M} MYT",
         "",
-        f"🎯 TP1 : {s.tp1:.{d}f}  (+{risk} pips)",
-        f"🎯 TP2 : {s.tp2:.{d}f}  (+{2 * risk} pips)",
-        f"❌ SL  : {s.sl:.{d}f}  (-{risk} pips)",
+        f"📊 <b>{sym} — {s.side} {'🟢' if buy else '🔴'}</b>",
         "",
-        f"📊 Confirmation {score}/{total} (Gred {s.grade})",
-        f"• {s.pattern} selepas pullback EMA20",
-        "• Trend H1 + M15 sehala",
+        f"💹 Market Price: {s.entry:.{d}f}",
+        f"🎯 Entry Zone: {lo:.{d}f} – {hi:.{d}f}",
+        "",
+        "💰 <b>TAKE PROFIT</b>",
+        f"🥇 TP1: +{rp} PIPS ({s.tp1:.{d}f})",
+        f"🥈 TP2: +{2 * rp} PIPS ({s.tp2:.{d}f})",
+        f"🥉 TP3: +{3 * rp} PIPS ({s.tp3:.{d}f})",
+        f"🛑 STOP LOSS: -{rp} PIPS ({s.sl:.{d}f})",
+        "",
+        "🤖 <b>AI ANALYTICS</b>",
+        f"🎯 AI Score: {ai_score(s)}/100 ({CORE_CHECKS + len(s.confluences)}/{TOTAL_CHECKS} confirmation)",
+        f"🕯 Pattern: {e(s.pattern)}",
+        "📈 Trend: H1 + M15" + (" + H4" if any("H4" in c for c in s.confluences) else "") + " sehala",
+        f"🔥 Strategy: {STRATEGY}",
     ]
-    lines += [f"• {x}" for x in s.confluences]
     if comment:
-        lines += ["", f"🧠 Analisis AI: {comment.strip()}"]
+        lines += [f"🧠 {e(comment.strip()[:300])}"]
     lines += [
         "",
-        "💡 TP1 kena → alih SL ke entry",
-        f"⏰ {myt:%d/%m %H:%M} MYT  |  M15",
+        "💡 <b>AI TRADE REMINDER</b>",
+        "✔️ Ikut Entry Zone. Jangan FOMO.",
+        "✔️ TP1 kena → alih SL ke entry (BE).",
+        "✔️ Jaga lot size &amp; risk management.",
         "",
-        DISCLAIMER,
+        "⚠️ <b>RISK DISCLAIMER</b>",
+        "Signal AI ialah panduan teknikal, bukan jaminan untung. Spread dan execution boleh beri kesan pada keputusan.",
+        "",
+        f"#{sym} #GOLD #AISIGNAL",
     ]
-    text = "\n".join(lines)
-    if len(text) > CAPTION_LIMIT:
-        text = text[: CAPTION_LIMIT - 1] + "…"
-    return text
+    return "\n".join(lines)
+
+
+def visible_len(text: str) -> int:
+    import re
+
+    return len(html.unescape(re.sub(r"<[^>]+>", "", text)))
 
 
 # ---------------------------------------------------------------- jejak TP/SL
 
 
-def open_record(s: Signal, message_id: int | None) -> dict:
+def open_record(s: Signal, message_id: int | None, number: int = 0) -> dict:
     return {
         "key": signal_key(s), "symbol": s.symbol, "side": s.side, "entry": s.entry, "sl": s.sl,
-        "tp1": s.tp1, "tp2": s.tp2, "msg_id": message_id, "time": s.time, "tp1_hit": False,
-        "checked": s.time,
+        "tp1": s.tp1, "tp2": s.tp2, "tp3": s.tp3 or s.entry + 3 * (s.tp1 - s.entry),
+        "msg_id": message_id, "number": number, "time": s.time, "stage": 0, "checked": s.time,
     }
 
 
 def track(rec: dict, candles: list[Candle], now: dt.datetime) -> list[tuple[str, float]]:
     """Gerakkan signal terbuka ikut candle baru. Pulangkan event [(jenis, harga)] dan kemas kini rec.
 
-    Jenis: TP1, TP2, SL, BE, EXPIRE. rec["closed"] = True bila tamat.
-    Kalau SL dan TP kena dalam candle yang sama, dikira SL (andaian paling teruk).
+    stage 0: SL asal. TP1 kena -> stage 1 (SL di entry). TP2 kena -> stage 2 (SL di TP1). TP3 -> tutup.
+    Jenis event: TP1, TP2, TP3, SL, BE, LOCK, EXPIRE. rec["closed"] = True bila tamat.
+    Dalam satu candle, stop diperiksa dulu (andaian paling teruk).
     """
     fmt = "%Y-%m-%d %H:%M"
     checked = dt.datetime.strptime(rec["checked"], fmt).replace(tzinfo=dt.timezone.utc)
     opened = dt.datetime.strptime(rec["time"], fmt).replace(tzinfo=dt.timezone.utc)
     buy = rec["side"] == "BUY"
+    stops = [("SL", rec["sl"]), ("BE", rec["entry"]), ("LOCK", rec["tp1"])]
+    targets = [("TP1", rec["tp1"]), ("TP2", rec["tp2"]), ("TP3", rec["tp3"])]
     events: list[tuple[str, float]] = []
     for c in candles:
         if c.t <= checked:
             continue
         rec["checked"] = c.t.strftime(fmt)
-        hit_sl = c.l <= rec["sl"] if buy else c.h >= rec["sl"]
-        hit_tp1 = c.h >= rec["tp1"] if buy else c.l <= rec["tp1"]
-        hit_tp2 = c.h >= rec["tp2"] if buy else c.l <= rec["tp2"]
-        hit_be = c.l <= rec["entry"] if buy else c.h >= rec["entry"]
-        if not rec["tp1_hit"]:
-            if hit_sl:
-                events.append(("SL", rec["sl"]))
-            else:
-                if hit_tp1:
-                    rec["tp1_hit"] = True
-                    events.append(("TP1", rec["tp1"]))
-                if hit_tp2:
-                    events.append(("TP2", rec["tp2"]))
-        elif hit_be:
-            events.append(("BE", rec["entry"]))
-        elif hit_tp2:
-            events.append(("TP2", rec["tp2"]))
-        if events and events[-1][0] in ("SL", "TP2", "BE"):
+        name, stop = stops[rec["stage"]]
+        if (c.l <= stop) if buy else (c.h >= stop):
+            events.append((name, stop))
+            rec["closed"] = True
+            return events
+        while rec["stage"] < 3:
+            name, tgt = targets[rec["stage"]]
+            if not ((c.h >= tgt) if buy else (c.l <= tgt)):
+                break
+            events.append((name, tgt))
+            rec["stage"] += 1
+        if rec["stage"] == 3:
             rec["closed"] = True
             return events
     if candles and now - opened > dt.timedelta(hours=MAX_TRACK_HOURS):
@@ -463,17 +499,17 @@ def format_update(rec: dict, kind: str, price: float) -> str:
     sym = rec["symbol"].replace("/", "")
     sign = 1 if rec["side"] == "BUY" else -1
     p = pips(rec["symbol"], sign * (price - rec["entry"]))
-    tp1 = pips(rec["symbol"], abs(rec["tp1"] - rec["entry"]))
     d = _decimals(rec["symbol"])
-    if kind == "TP1":
-        return f"✅ {sym} {rec['side']} TP1 HIT +{p} pips 🎯\nAlih SL ke entry, biar baki run ke TP2."
-    if kind == "TP2":
-        return f"✅✅ {sym} {rec['side']} TP2 HIT +{p} pips 🔥\nSignal ditutup. Tahniah yang ikut!"
-    if kind == "SL":
-        return f"❌ {sym} {rec['side']} kena SL {p} pips\nSignal ditutup. Ikut risk management, tunggu setup seterusnya."
-    if kind == "BE":
-        return f"🔒 {sym} {rec['side']} kembali ke entry, tutup breakeven.\nTP1 dah lock +{tp1} pips."
-    return f"⏹ {sym} {rec['side']} tamat {MAX_TRACK_HOURS} jam, tutup @ {price:.{d}f} ({p:+d} pips)."
+    tag = f"{sym} {rec['side']}" + (f" (Signal KE-{rec['number']})" if rec.get("number") else "")
+    msgs = {
+        "TP1": f"🥇 {tag}\n✅ TP1 HIT +{p} PIPS 🎯\nAlih SL ke entry (BE).",
+        "TP2": f"🥈 {tag}\n✅✅ TP2 HIT +{p} PIPS 🔥\nSL dianjak ke TP1, biar run ke TP3.",
+        "TP3": f"🥉 {tag}\n✅✅✅ TP3 HIT +{p} PIPS 🚀\nSignal ditutup. Tahniah yang ikut!",
+        "SL": f"🛑 {tag}\n❌ Kena SL {p} PIPS\nSignal ditutup. Ikut risk management, tunggu setup seterusnya.",
+        "BE": f"🔒 {tag}\nKembali ke entry, tutup BE. TP1 dah lock.",
+        "LOCK": f"🔒 {tag}\nKembali ke TP1, tutup dengan +{p} PIPS. TP2 dah lock.",
+    }
+    return msgs.get(kind, f"⏹ {tag}\nTamat {MAX_TRACK_HOURS} jam, tutup @ {price:.{d}f} ({p:+d} PIPS).")
 
 
 def claude_comment(s: Signal) -> str:
@@ -491,7 +527,7 @@ def claude_comment(s: Signal) -> str:
             fallbacks="default",
             output_config={"effort": "low"},
             system=(
-                "Kau analis forex. Tulis 1-2 ayat ringkas Bahasa Melayu santai yang menerangkan "
+                "Kau analis forex. Tulis SATU ayat ringkas (maks 25 patah perkataan) Bahasa Melayu santai yang menerangkan "
                 "kenapa setup ini kuat dan apa yang patut trader perhatikan (cth invalidation). "
                 "Teks biasa, tanpa markdown, tanpa janji untung, tanpa disclaimer."
             ),
@@ -556,10 +592,15 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
     return path
 
 
-def send_photo(token: str, chat_id: str, photo: Path, caption: str) -> int | None:
+def send_photo(token: str, chat_id: str, photo: Path, caption: str = "", reply_to: int | None = None) -> int | None:
     boundary = uuid.uuid4().hex
     parts = []
-    for name, value in (("chat_id", chat_id), ("caption", caption)):
+    fields = [("chat_id", chat_id), ("parse_mode", "HTML")]
+    if caption:
+        fields.append(("caption", caption))
+    if reply_to:
+        fields.append(("reply_parameters", json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})))
+    for name, value in fields:
         parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
     parts.append(
         f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="chart.png"\r\n'
@@ -581,8 +622,10 @@ def send_photo(token: str, chat_id: str, photo: Path, caption: str) -> int | Non
     return (result.get("result") or {}).get("message_id")
 
 
-def send_message(token: str, chat_id: str, text: str, reply_to: int | None = None) -> None:
+def send_message(token: str, chat_id: str, text: str, reply_to: int | None = None, parse_mode: str | None = None) -> int | None:
     body: dict = {"chat_id": chat_id, "text": text}
+    if parse_mode:
+        body["parse_mode"] = parse_mode
     if reply_to:
         body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
     req = urllib.request.Request(
@@ -595,6 +638,23 @@ def send_message(token: str, chat_id: str, text: str, reply_to: int | None = Non
         result = json.loads(resp.read())
     if not result.get("ok"):
         raise RuntimeError(f"Telegram error: {result.get('description')}")
+    return (result.get("result") or {}).get("message_id")
+
+
+def post_signal(token: str, chat_id: str, chart: Path, text: str) -> int | None:
+    """Gambar + caption kalau muat 1024 aksara; kalau tak, mesej teks dulu dan chart sebagai reply."""
+    if visible_len(text) <= CAPTION_LIMIT:
+        return send_photo(token, chat_id, chart, text)
+    msg_id = send_message(token, chat_id, text, parse_mode="HTML")
+    send_photo(token, chat_id, chart, reply_to=msg_id)
+    return msg_id
+
+
+def next_number(state: dict, when: dt.datetime) -> int:
+    key = when.strftime("%Y-%m")
+    counts = state.setdefault("count", {})
+    counts[key] = counts.get(key, 0) + 1
+    return counts[key]
 
 
 # ---------------------------------------------------------------- main
@@ -663,15 +723,17 @@ def main(argv: list[str] | None = None) -> int:
             continue
         for s in signals:
             chart = render_chart(candles, s, chart_dir / f"{symbol.replace('/', '')}_{s.index}.png")
-            caption = format_message(s, claude_comment(s))
+            number = next_number(state, signal_myt(s))
+            caption = format_message(s, claude_comment(s), number)
             if args.dry_run:
                 print(caption, f"\n[chart: {chart}]\n")
             else:
                 try:
-                    msg_id = send_photo(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, caption)
-                    state.setdefault("open", []).append(open_record(s, msg_id))
+                    msg_id = post_signal(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, caption)
+                    state.setdefault("open", []).append(open_record(s, msg_id, number))
                 except Exception as exc:  # noqa: BLE001
                     print(f"Error hantar {symbol}: {exc}", file=sys.stderr)
+                    state["count"][signal_myt(s).strftime("%Y-%m")] -= 1
                     errors += 1
                     continue
                 print(f"Dihantar: {signal_key(s)}")

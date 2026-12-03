@@ -84,16 +84,17 @@ def test_fresh_signals_skips_stale_dupe_and_open_candle():
         assert A.fresh_signals(cs, "XAU/USD", late, set()) == []
 
 
-def test_format_message_tele_style():
-    msg = A.format_message(sig(), "setup cantik")
-    assert msg.startswith("🤖 ")
-    assert "XAUUSD BUY NOW @ 2000.00" in msg
-    assert "TP1 : 2010.00  (+100 pips)" in msg and "TP2 : 2020.00  (+200 pips)" in msg
-    assert "SL  : 1990.00  (-100 pips)" in msg
-    assert "Confirmation 6/8" in msg and "Analisis AI: setup cantik" in msg
-    assert msg.endswith(A.DISCLAIMER)
-    assert len(A.format_message(sig(), "x" * 3000)) <= A.CAPTION_LIMIT
-    assert "17:15 MYT" in msg  # 09:00 UTC buka -> 09:15 tutup -> 17:15 MYT
+def test_format_message_channel_style():
+    msg = A.format_message(sig(atr=5.0, tp3=2030.0), "setup <kuat>", number=7)
+    assert "KE-7 (DIS 2026)" in msg
+    assert "01 DISEMBER 2026 | SELASA" in msg and "17:15 MYT" in msg
+    assert "<b>XAUUSD — BUY 🟢</b>" in msg
+    assert "Entry Zone: 1999.50 – 2000.50" in msg
+    assert "TP1: +100 PIPS (2010.00)" in msg and "TP3: +300 PIPS (2030.00)" in msg
+    assert "STOP LOSS: -100 PIPS (1990.00)" in msg
+    assert "AI Score: 75/100 (6/8 confirmation)" in msg
+    assert "setup &lt;kuat&gt;" in msg  # ulasan AI di-escape untuk HTML
+    assert A.visible_len(msg) <= A.CAPTION_LIMIT
 
 
 def test_pips():
@@ -103,27 +104,30 @@ def test_pips():
 
 
 def _rec():
-    return A.open_record(sig(time="2026-12-01 00:00"), 77)
+    return A.open_record(sig(time="2026-12-01 00:00", tp3=2030.0), 77, 3)
 
 
 def bar(i, h, l):  # noqa: E741
     return mk(i, (h + l) / 2, h, l, (h + l) / 2)
 
 
-def test_track_tp1_then_tp2():
+def test_track_runs_tp1_tp2_tp3():
     rec = _rec()
     now = T0 + dt.timedelta(hours=2)
     assert A.track(rec, [bar(0, 2050, 1950), bar(1, 2011, 2001)], now) == [("TP1", 2010.0)]
-    assert rec["tp1_hit"] and not rec.get("closed")
-    assert A.track(rec, [bar(1, 2011, 2001), bar(2, 2021, 2005)], now) == [("TP2", 2020.0)]
-    assert rec["closed"]
+    assert rec["stage"] == 1 and not rec.get("closed")
+    assert A.track(rec, [bar(2, 2021, 2005)], now) == [("TP2", 2020.0)]
+    assert A.track(rec, [bar(3, 2031, 2015)], now) == [("TP3", 2030.0)] and rec["closed"]
 
 
-def test_track_sl_wins_same_candle_and_breakeven():
+def test_track_stops_by_stage():
     rec = _rec()
     assert A.track(rec, [bar(1, 2015, 1985)], T0) == [("SL", 1990.0)] and rec["closed"]
     rec = _rec()
     assert A.track(rec, [bar(1, 2012, 2003), bar(2, 2005, 1999)], T0) == [("TP1", 2010.0), ("BE", 2000.0)]
+    rec = _rec()
+    assert A.track(rec, [bar(1, 2022, 2003), bar(2, 2015, 2009)], T0) == [
+        ("TP1", 2010.0), ("TP2", 2020.0), ("LOCK", 2010.0)]
 
 
 def test_track_expires_after_24h():
@@ -134,10 +138,30 @@ def test_track_expires_after_24h():
 
 def test_format_update():
     rec = _rec()
-    assert "TP1 HIT +100 pips" in A.format_update(rec, "TP1", 2010.0)
-    assert "TP2 HIT +200 pips" in A.format_update(rec, "TP2", 2020.0)
-    assert "-100 pips" in A.format_update(rec, "SL", 1990.0)
-    assert "breakeven" in A.format_update(rec, "BE", 2000.0)
+    assert "TP1 HIT +100 PIPS" in A.format_update(rec, "TP1", 2010.0)
+    assert "Signal KE-3" in A.format_update(rec, "TP1", 2010.0)
+    assert "TP3 HIT +300 PIPS" in A.format_update(rec, "TP3", 2030.0)
+    assert "-100 PIPS" in A.format_update(rec, "SL", 1990.0)
+    assert "+100 PIPS" in A.format_update(rec, "LOCK", 2010.0)
+
+
+def test_next_number_per_month():
+    st = {}
+    d = dt.datetime(2026, 12, 3)
+    assert [A.next_number(st, d) for _ in range(3)] == [1, 2, 3]
+    assert A.next_number(st, dt.datetime(2027, 1, 1)) == 1
+
+
+def test_post_signal_falls_back_when_caption_too_long(tmp_path):
+    img = tmp_path / "c.png"
+    img.write_bytes(b"x")
+    calls = []
+    with mock.patch.object(A, "send_photo", lambda *a, **k: calls.append(("photo", k)) or 9), \
+            mock.patch.object(A, "send_message", lambda *a, **k: calls.append(("msg", k)) or 5):
+        assert A.post_signal("t", "c", img, "short") == 9
+        calls.clear()
+        assert A.post_signal("t", "c", img, "x" * 2000) == 5
+    assert [c[0] for c in calls] == ["msg", "photo"] and calls[1][1]["reply_to"] == 5
 
 
 def test_update_open_signals_replies_and_closes(monkeypatch):
@@ -146,8 +170,8 @@ def test_update_open_signals_replies_and_closes(monkeypatch):
     state = {"open": [_rec()]}
     sent = []
     with mock.patch.object(A, "send_message", lambda tok, chat, text, reply: sent.append((text, reply))):
-        assert A.update_open_signals(state, "XAU/USD", [bar(1, 2025, 2001)], T0, False) == 0
-    assert [r for _, r in sent] == [77, 77]
+        assert A.update_open_signals(state, "XAU/USD", [bar(1, 2035, 2001)], T0, False) == 0
+    assert [r for _, r in sent] == [77, 77, 77]
     assert state["open"] == []
 
 
