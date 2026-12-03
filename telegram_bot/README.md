@@ -53,7 +53,7 @@ SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_A
 
 ## Format (gaya channel signal Telegram)
 ```
-🤖🔥 AI GOLD SIGNAL KE-55 (NOV 2026) 🤖
+🤖🔥 ZIQFX AI SIGNAL KE-55 (NOV 2026) 🤖
 📅 19 NOVEMBER 2026 | KHAMIS 📡
 📊 XAUUSD — SELL 🔴
 💹 Market Price: 3708.31
@@ -77,7 +77,7 @@ Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke 
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_BRAND` (nama di atas signal, default `AI GOLD SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu

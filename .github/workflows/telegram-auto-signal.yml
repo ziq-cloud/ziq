@@ -35,7 +35,7 @@ jobs:
           TELEGRAM_SIGNAL_CHAT_ID: ${{ secrets.TELEGRAM_SIGNAL_CHAT_ID }}
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           SIGNAL_SYMBOLS: XAU/USD
-          SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'AI GOLD SIGNAL' }}
+          SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
           SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '3' }}
       - if: always()
         uses: actions/cache/save@v4

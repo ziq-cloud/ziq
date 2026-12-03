@@ -357,7 +357,7 @@ def _decimals(symbol: str) -> int:
     return 5
 
 
-BRAND = os.environ.get("SIGNAL_BRAND", "AI GOLD SIGNAL")
+BRAND = os.environ.get("SIGNAL_BRAND", "ZIQFX AI SIGNAL")
 STRATEGY = "TREND PULLBACK M15"
 CORE_CHECKS = 5  # trend H1, trend M15, pullback, candle confirmation, sesi/kekuatan candle
 TOTAL_CHECKS = CORE_CHECKS + 3
@@ -435,7 +435,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         "⚠️ <b>RISK DISCLAIMER</b>",
         "Signal AI ialah panduan teknikal, bukan jaminan untung. Spread dan execution boleh beri kesan pada keputusan.",
         "",
-        f"#{sym} #GOLD #AISIGNAL",
+        f"#{sym} #GOLD #ZIQFX #AISIGNAL",
     ]
     return "\n".join(lines)
 
