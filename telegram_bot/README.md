@@ -49,7 +49,22 @@ python -m pytest telegram_bot/tests -q
 
 **Confluence (default wajib 3/3 = Gred A+):** RSI 50-70 dan naik · close break high 3 candle · trend H4 sehala
 
-SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah ulasan 1-2 ayat.
+SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah "🧠 Analisis AI" 1-2 ayat.
+
+## Format (gaya signal Telegram)
+```
+🤖 AI SIGNAL
+
+🔴 XAUUSD SELL NOW @ 3708.31
+
+🎯 TP1 : 3687.42  (+209 pips)
+🎯 TP2 : 3666.53  (+418 pips)
+❌ SL  : 3729.19  (-209 pips)
+
+📊 Confirmation 8/8 (Gred A+)
+...
+```
+Bot juga **reply pada signal asal** bila harga kena: `✅ TP1 HIT`, `✅✅ TP2 HIT`, `❌ kena SL`, `🔒 breakeven` (selepas TP1), atau `⏹ tamat 24 jam`. Gold: 1 pip = 0.10.
 
 ## Setup
 1. Daftar API key percuma di https://twelvedata.com (800 request sehari, cukup untuk 1-3 pair).
@@ -58,7 +73,7 @@ SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_A
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_BRAND` (nama di atas signal, default `AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu

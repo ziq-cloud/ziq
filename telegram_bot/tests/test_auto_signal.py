@@ -84,12 +84,71 @@ def test_fresh_signals_skips_stale_dupe_and_open_candle():
         assert A.fresh_signals(cs, "XAU/USD", late, set()) == []
 
 
-def test_format_message():
-    msg = A.format_message(sig(), "💬 ulasan")
-    assert "BUY XAUUSD" in msg and "Entry : 2000.00" in msg and "TP2   : 2020.00" in msg
+def test_format_message_tele_style():
+    msg = A.format_message(sig(), "setup cantik")
+    assert msg.startswith("🤖 ")
+    assert "XAUUSD BUY NOW @ 2000.00" in msg
+    assert "TP1 : 2010.00  (+100 pips)" in msg and "TP2 : 2020.00  (+200 pips)" in msg
+    assert "SL  : 1990.00  (-100 pips)" in msg
+    assert "Confirmation 6/8" in msg and "Analisis AI: setup cantik" in msg
     assert msg.endswith(A.DISCLAIMER)
     assert len(A.format_message(sig(), "x" * 3000)) <= A.CAPTION_LIMIT
     assert "17:15 MYT" in msg  # 09:00 UTC buka -> 09:15 tutup -> 17:15 MYT
+
+
+def test_pips():
+    assert A.pips("XAU/USD", 4.2) == 42
+    assert A.pips("EUR/USD", 0.0025) == 25
+    assert A.pips("USD/JPY", 0.5) == 50
+
+
+def _rec():
+    return A.open_record(sig(time="2026-12-01 00:00"), 77)
+
+
+def bar(i, h, l):  # noqa: E741
+    return mk(i, (h + l) / 2, h, l, (h + l) / 2)
+
+
+def test_track_tp1_then_tp2():
+    rec = _rec()
+    now = T0 + dt.timedelta(hours=2)
+    assert A.track(rec, [bar(0, 2050, 1950), bar(1, 2011, 2001)], now) == [("TP1", 2010.0)]
+    assert rec["tp1_hit"] and not rec.get("closed")
+    assert A.track(rec, [bar(1, 2011, 2001), bar(2, 2021, 2005)], now) == [("TP2", 2020.0)]
+    assert rec["closed"]
+
+
+def test_track_sl_wins_same_candle_and_breakeven():
+    rec = _rec()
+    assert A.track(rec, [bar(1, 2015, 1985)], T0) == [("SL", 1990.0)] and rec["closed"]
+    rec = _rec()
+    assert A.track(rec, [bar(1, 2012, 2003), bar(2, 2005, 1999)], T0) == [("TP1", 2010.0), ("BE", 2000.0)]
+
+
+def test_track_expires_after_24h():
+    rec = _rec()
+    ev = A.track(rec, [bar(1, 2005, 1995)], T0 + dt.timedelta(hours=25))
+    assert ev == [("EXPIRE", 2000.0)] and rec["closed"]
+
+
+def test_format_update():
+    rec = _rec()
+    assert "TP1 HIT +100 pips" in A.format_update(rec, "TP1", 2010.0)
+    assert "TP2 HIT +200 pips" in A.format_update(rec, "TP2", 2020.0)
+    assert "-100 pips" in A.format_update(rec, "SL", 1990.0)
+    assert "breakeven" in A.format_update(rec, "BE", 2000.0)
+
+
+def test_update_open_signals_replies_and_closes(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "c")
+    state = {"open": [_rec()]}
+    sent = []
+    with mock.patch.object(A, "send_message", lambda tok, chat, text, reply: sent.append((text, reply))):
+        assert A.update_open_signals(state, "XAU/USD", [bar(1, 2025, 2001)], T0, False) == 0
+    assert [r for _, r in sent] == [77, 77]
+    assert state["open"] == []
 
 
 def test_parse_candles_sorts_and_errors():
@@ -127,7 +186,7 @@ def test_send_photo_multipart(tmp_path):
             return False
 
         def read(self):
-            return json.dumps({"ok": True}).encode()
+            return json.dumps({"ok": True, "result": {"message_id": 5}}).encode()
 
     def fake_urlopen(req, timeout):
         captured["url"] = req.full_url
@@ -135,7 +194,7 @@ def test_send_photo_multipart(tmp_path):
         return Resp()
 
     with mock.patch("urllib.request.urlopen", fake_urlopen):
-        A.send_photo("TOKEN", "-100", img, "hello")
+        assert A.send_photo("TOKEN", "-100", img, "hello") == 5
     assert captured["url"].endswith("/botTOKEN/sendPhoto")
     assert b"PNGDATA" in captured["body"] and b"hello" in captured["body"] and b"-100" in captured["body"]
 

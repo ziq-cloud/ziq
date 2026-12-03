@@ -352,30 +352,128 @@ def _decimals(symbol: str) -> int:
     return 5
 
 
+BRAND = os.environ.get("SIGNAL_BRAND", "AI SIGNAL")
+CORE_CHECKS = 5  # trend H1, trend M15, pullback, candle confirmation, sesi/kekuatan candle
+MAX_TRACK_HOURS = 24
+
+
+def pip_size(symbol: str) -> float:
+    s = symbol.upper()
+    if "XAU" in s:
+        return 0.1
+    if "JPY" in s:
+        return 0.01
+    return 0.0001
+
+
+def pips(symbol: str, diff: float) -> int:
+    return round(diff / pip_size(symbol))
+
+
 def format_message(s: Signal, comment: str = "") -> str:
     d = _decimals(s.symbol)
+    sym = s.symbol.replace("/", "")
     icon = "🟢" if s.side == "BUY" else "🔴"
     myt = dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=INTERVAL_MIN, hours=8)
+    risk = pips(s.symbol, abs(s.entry - s.sl))
+    total = CORE_CHECKS + 3
+    score = CORE_CHECKS + len(s.confluences)
     lines = [
-        f"{icon} {s.side} {s.symbol.replace('/', '')}  |  Gred {s.grade}",
-        f"⏰ {myt:%d/%m %H:%M} MYT (M15)",
+        f"🤖 {BRAND}",
         "",
-        f"Entry : {s.entry:.{d}f}",
-        f"SL    : {s.sl:.{d}f}",
-        f"TP1   : {s.tp1:.{d}f}  (1R)",
-        f"TP2   : {s.tp2:.{d}f}  (2R)",
+        f"{icon} {sym} {s.side} NOW @ {s.entry:.{d}f}",
         "",
-        f"✅ {s.pattern} selepas pullback ke EMA20",
-        "✅ Trend H1 + M15 sehala",
+        f"🎯 TP1 : {s.tp1:.{d}f}  (+{risk} pips)",
+        f"🎯 TP2 : {s.tp2:.{d}f}  (+{2 * risk} pips)",
+        f"❌ SL  : {s.sl:.{d}f}  (-{risk} pips)",
+        "",
+        f"📊 Confirmation {score}/{total} (Gred {s.grade})",
+        f"• {s.pattern} selepas pullback EMA20",
+        "• Trend H1 + M15 sehala",
     ]
-    lines += [f"✅ {x}" for x in s.confluences]
+    lines += [f"• {x}" for x in s.confluences]
     if comment:
-        lines += ["", comment.strip()]
-    lines += ["", DISCLAIMER]
+        lines += ["", f"🧠 Analisis AI: {comment.strip()}"]
+    lines += [
+        "",
+        "💡 TP1 kena → alih SL ke entry",
+        f"⏰ {myt:%d/%m %H:%M} MYT  |  M15",
+        "",
+        DISCLAIMER,
+    ]
     text = "\n".join(lines)
     if len(text) > CAPTION_LIMIT:
         text = text[: CAPTION_LIMIT - 1] + "…"
     return text
+
+
+# ---------------------------------------------------------------- jejak TP/SL
+
+
+def open_record(s: Signal, message_id: int | None) -> dict:
+    return {
+        "key": signal_key(s), "symbol": s.symbol, "side": s.side, "entry": s.entry, "sl": s.sl,
+        "tp1": s.tp1, "tp2": s.tp2, "msg_id": message_id, "time": s.time, "tp1_hit": False,
+        "checked": s.time,
+    }
+
+
+def track(rec: dict, candles: list[Candle], now: dt.datetime) -> list[tuple[str, float]]:
+    """Gerakkan signal terbuka ikut candle baru. Pulangkan event [(jenis, harga)] dan kemas kini rec.
+
+    Jenis: TP1, TP2, SL, BE, EXPIRE. rec["closed"] = True bila tamat.
+    Kalau SL dan TP kena dalam candle yang sama, dikira SL (andaian paling teruk).
+    """
+    fmt = "%Y-%m-%d %H:%M"
+    checked = dt.datetime.strptime(rec["checked"], fmt).replace(tzinfo=dt.timezone.utc)
+    opened = dt.datetime.strptime(rec["time"], fmt).replace(tzinfo=dt.timezone.utc)
+    buy = rec["side"] == "BUY"
+    events: list[tuple[str, float]] = []
+    for c in candles:
+        if c.t <= checked:
+            continue
+        rec["checked"] = c.t.strftime(fmt)
+        hit_sl = c.l <= rec["sl"] if buy else c.h >= rec["sl"]
+        hit_tp1 = c.h >= rec["tp1"] if buy else c.l <= rec["tp1"]
+        hit_tp2 = c.h >= rec["tp2"] if buy else c.l <= rec["tp2"]
+        hit_be = c.l <= rec["entry"] if buy else c.h >= rec["entry"]
+        if not rec["tp1_hit"]:
+            if hit_sl:
+                events.append(("SL", rec["sl"]))
+            else:
+                if hit_tp1:
+                    rec["tp1_hit"] = True
+                    events.append(("TP1", rec["tp1"]))
+                if hit_tp2:
+                    events.append(("TP2", rec["tp2"]))
+        elif hit_be:
+            events.append(("BE", rec["entry"]))
+        elif hit_tp2:
+            events.append(("TP2", rec["tp2"]))
+        if events and events[-1][0] in ("SL", "TP2", "BE"):
+            rec["closed"] = True
+            return events
+    if candles and now - opened > dt.timedelta(hours=MAX_TRACK_HOURS):
+        events.append(("EXPIRE", candles[-1].c))
+        rec["closed"] = True
+    return events
+
+
+def format_update(rec: dict, kind: str, price: float) -> str:
+    sym = rec["symbol"].replace("/", "")
+    sign = 1 if rec["side"] == "BUY" else -1
+    p = pips(rec["symbol"], sign * (price - rec["entry"]))
+    tp1 = pips(rec["symbol"], abs(rec["tp1"] - rec["entry"]))
+    d = _decimals(rec["symbol"])
+    if kind == "TP1":
+        return f"✅ {sym} {rec['side']} TP1 HIT +{p} pips 🎯\nAlih SL ke entry, biar baki run ke TP2."
+    if kind == "TP2":
+        return f"✅✅ {sym} {rec['side']} TP2 HIT +{p} pips 🔥\nSignal ditutup. Tahniah yang ikut!"
+    if kind == "SL":
+        return f"❌ {sym} {rec['side']} kena SL {p} pips\nSignal ditutup. Ikut risk management, tunggu setup seterusnya."
+    if kind == "BE":
+        return f"🔒 {sym} {rec['side']} kembali ke entry, tutup breakeven.\nTP1 dah lock +{tp1} pips."
+    return f"⏹ {sym} {rec['side']} tamat {MAX_TRACK_HOURS} jam, tutup @ {price:.{d}f} ({p:+d} pips)."
 
 
 def claude_comment(s: Signal) -> str:
@@ -401,7 +499,7 @@ def claude_comment(s: Signal) -> str:
         )
         if resp.stop_reason == "refusal":
             return ""
-        return "💬 " + "".join(b.text for b in resp.content if b.type == "text").strip()
+        return "".join(b.text for b in resp.content if b.type == "text").strip()
     except Exception as exc:  # noqa: BLE001
         print(f"Amaran: ulasan Claude gagal: {exc}", file=sys.stderr)
         return ""
@@ -458,7 +556,7 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
     return path
 
 
-def send_photo(token: str, chat_id: str, photo: Path, caption: str) -> None:
+def send_photo(token: str, chat_id: str, photo: Path, caption: str) -> int | None:
     boundary = uuid.uuid4().hex
     parts = []
     for name, value in (("chat_id", chat_id), ("caption", caption)):
@@ -480,9 +578,53 @@ def send_photo(token: str, chat_id: str, photo: Path, caption: str) -> None:
         result = json.loads(resp.read())
     if not result.get("ok"):
         raise RuntimeError(f"Telegram error: {result.get('description')}")
+    return (result.get("result") or {}).get("message_id")
+
+
+def send_message(token: str, chat_id: str, text: str, reply_to: int | None = None) -> None:
+    body: dict = {"chat_id": chat_id, "text": text}
+    if reply_to:
+        body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+    req = urllib.request.Request(
+        f"https://api.telegram.org/bot{token}/sendMessage",
+        data=json.dumps(body).encode(),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        result = json.loads(resp.read())
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram error: {result.get('description')}")
 
 
 # ---------------------------------------------------------------- main
+
+
+def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt.datetime, dry_run: bool) -> int:
+    """Hantar update TP/SL (reply pada mesej signal asal). Pulangkan bilangan error."""
+    errors = 0
+    keep = []
+    for rec in state.get("open", []):
+        if rec["symbol"] != symbol:
+            keep.append(rec)
+            continue
+        snapshot = dict(rec)
+        events = track(rec, candles, now)
+        try:
+            for kind, price in events:
+                text = format_update(rec, kind, price)
+                if dry_run:
+                    print(f"[update] {text}")
+                else:
+                    send_message(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], text, rec.get("msg_id"))
+        except Exception as exc:  # noqa: BLE001
+            print(f"Error update {rec['key']}: {exc}", file=sys.stderr)
+            errors += 1
+            rec = snapshot  # cuba semula run seterusnya
+        if not rec.get("closed"):
+            keep.append(rec)
+    state["open"] = keep
+    return errors
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -515,6 +657,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error {symbol}: {exc}", file=sys.stderr)
             errors += 1
             continue
+        errors += update_open_signals(state, symbol, candles, now, args.dry_run)
         if not signals:
             print(f"{symbol}: tiada setup")
             continue
@@ -525,7 +668,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(caption, f"\n[chart: {chart}]\n")
             else:
                 try:
-                    send_photo(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, caption)
+                    msg_id = send_photo(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, caption)
+                    state.setdefault("open", []).append(open_record(s, msg_id))
                 except Exception as exc:  # noqa: BLE001
                     print(f"Error hantar {symbol}: {exc}", file=sys.stderr)
                     errors += 1
