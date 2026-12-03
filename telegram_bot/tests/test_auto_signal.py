@@ -87,7 +87,7 @@ def test_fresh_signals_skips_stale_dupe_and_open_candle():
 def test_format_message_channel_style():
     msg = A.format_message(sig(atr=5.0, tp3=2030.0), "setup <kuat>", number=7)
     assert "KE-7 (DIS 2026)" in msg
-    assert "01 DISEMBER 2026 | SELASA" in msg and "17:15 MYT" in msg
+    assert "01/12/2026 | SELASA" in msg and "17:15 MYT" in msg
     assert "<b>XAUUSD — BUY 🟢</b>" in msg
     assert "Entry Zone: 1999.50 – 2000.50" in msg
     assert "TP1: +100 PIPS (2010.00)" in msg and "TP3: +300 PIPS (2030.00)" in msg

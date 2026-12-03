@@ -403,7 +403,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
     lines = [
         f"🤖🔥 <b>{e(BRAND)} KE-{number} ({BULAN[myt.month - 1][:3]} {myt.year})</b> 🤖",
         "",
-        f"📅 <b>{myt.day:02d} {BULAN[myt.month - 1]} {myt.year} | {HARI[myt.weekday()]}</b> 📡",
+        f"📅 <b>{myt:%d/%m/%Y} | {HARI[myt.weekday()]}</b> 📡",
         f"⏰ {myt:%H:%M} MYT",
         "",
         f"📊 <b>{sym} — {s.side} {'🟢' if buy else '🔴'}</b>",

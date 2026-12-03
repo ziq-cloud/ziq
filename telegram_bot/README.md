@@ -54,7 +54,7 @@ SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_A
 ## Format (gaya channel signal Telegram)
 ```
 🤖🔥 ZIQFX AI SIGNAL KE-55 (NOV 2026) 🤖
-📅 19 NOVEMBER 2026 | KHAMIS 📡
+📅 19/11/2026 | KHAMIS 📡
 📊 XAUUSD — SELL 🔴
 💹 Market Price: 3708.31
 🎯 Entry Zone: 3707.48 – 3709.14
