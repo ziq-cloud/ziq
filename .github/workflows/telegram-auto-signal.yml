@@ -1,0 +1,43 @@
+name: Telegram auto signal (group indicator)
+
+on:
+  schedule:
+    # Setiap 15 minit, 2 minit selepas candle M15 tutup, 07:00-20:59 UTC (15:00-04:59 MYT), Isnin-Jumaat
+    - cron: "2,17,32,47 7-20 * * 1-5"
+  workflow_dispatch: {}
+
+concurrency:
+  group: auto-signal
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: telegram_bot/requirements.txt
+      - run: pip install -r telegram_bot/requirements.txt
+      # Simpan senarai signal yang dah dihantar supaya tak berulang
+      - uses: actions/cache/restore@v4
+        with:
+          path: signal_state
+          key: signal-state-${{ github.run_id }}
+          restore-keys: signal-state-
+      - run: python telegram_bot/auto_signal.py
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_SIGNAL_CHAT_ID: ${{ secrets.TELEGRAM_SIGNAL_CHAT_ID }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          SIGNAL_SYMBOLS: ${{ vars.SIGNAL_SYMBOLS || 'XAU/USD' }}
+          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '3' }}
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: signal_state
+          key: signal-state-${{ github.run_id }}

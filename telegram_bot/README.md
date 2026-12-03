@@ -32,3 +32,42 @@ pip install -r telegram_bot/requirements.txt
 ANTHROPIC_API_KEY=... python telegram_bot/daily_education.py --dry-run
 python -m pytest telegram_bot/tests -q
 ```
+
+---
+
+# Auto Signal: Setup Confirmation Kuat → Group Indicator
+
+`auto_signal.py` imbas chart M15 setiap 15 minit (GitHub Actions). Bila jumpa setup, ia hantar **gambar chart (EMA, entry, SL, TP) + caption** ke group indicator.
+
+## Rules setup (BUY; SELL ialah sebaliknya)
+**Wajib semua:**
+1. Trend H1: close > EMA50 > EMA200
+2. Trend M15: EMA20 > EMA50
+3. Pullback ke EMA20 dalam 6 candle terakhir (tak tutup jauh bawah EMA50)
+4. Candle confirmation: Bullish Engulfing atau Bullish Pin Bar, tutup semula atas EMA20
+5. Candle kuat (range ≥ 0.6 ATR), dalam sesi London/NY (07:00-20:00 UTC)
+
+**Confluence (default wajib 3/3 = Gred A+):** RSI 50-70 dan naik · close break high 3 candle · trend H4 sehala
+
+SL: bawah swing pullback − 0.2 ATR. TP1 = 1R, TP2 = 2R. Kalau ada `ANTHROPIC_API_KEY`, Claude tambah ulasan 1-2 ayat.
+
+## Setup
+1. Daftar API key percuma di https://twelvedata.com (800 request sehari, cukup untuk 1-3 pair).
+2. Masukkan bot (yang sama dengan bot education pun boleh) ke **group indicator** dan jadikan admin. Dapatkan Chat ID group itu (cara sama seperti di atas).
+3. GitHub, kemudian Settings, Secrets and variables, Actions. **Secrets:**
+   - `TWELVEDATA_API_KEY`
+   - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
+   - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
+4. (Pilihan) Tab **Variables**: `SIGNAL_SYMBOLS` (cth `XAU/USD,EUR/USD`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
+
+## Backtest dulu
+```bash
+TWELVEDATA_API_KEY=... python telegram_bot/backtest_signal.py --symbols XAU/USD,EUR/USD
+SIGNAL_MIN_CONFLUENCES=2 python telegram_bot/backtest_signal.py --symbols XAU/USD
+```
+Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
+
+Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
+
+Nota: workflow jalan lebih kurang 1,200 kali sebulan. Repo private ada had 2,000 minit percuma sebulan, dan setiap run makan lebih kurang 1 minit.
