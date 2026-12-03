@@ -105,7 +105,17 @@ TP1/TP2/TP3 = 1R/2R/3R, **TP4 = OPEN** (lepas TP3, SL dianjak ke TP2 dan baki di
 
 **Lot:** setiap signal tunjuk `💼 Lot (risk $100)` supaya rugi bila kena SL sama walau SL besar/kecil (gold: 1 pip = $10 setiap 1 lot). Tukar risk dengan Variable `SIGNAL_RISK_USD`.
 
-Bot **reply pada signal asal**: 🥇 TP1 HIT (SL ke BE) → 🥈 TP2 HIT (SL ke TP1) → 🥉 TP3 HIT (SL ke TP2, TP4 open) → 🏁 TP4 ditutup, atau 🛑 SL / 🔒 tutup BE / 🔒 tutup di TP1 / ⏹ tamat tempoh. Gold: 1 pip = 0.10.
+Bot **reply pada signal asal** dengan mesej alert gaya channel:
+```
+🤖🔥 ZIQFX AI SIGNAL ALERT
+📅 03/12/2026
+📡 SIGNAL KE-68 | TF M5
+📊 XAUUSD — BUY 🟢
+🎯 SIGNAL KE-68 HIT TP1 +50 PIPS (@3741.21)
+💡 Alih SL ke entry (BE).
+#ZIQFX #XAUUSD #GOLD
+```
+Urutan: TP1 (SL ke BE) → TP2 (SL ke TP1) → TP3 (SL ke TP2, TP4 open) → TP4 ditutup, atau HIT STOP LOSS / tutup BE / tutup di TP1 / tamat tempoh. Gold: 1 pip = 0.10.
 
 ## Setup
 1. Daftar API key percuma di https://twelvedata.com (800 request sehari, cukup untuk 1-3 pair).

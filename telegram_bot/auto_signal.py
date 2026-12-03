@@ -49,6 +49,7 @@ SESSION_UTC = (7, 20)
 COOLDOWN_BARS = 8
 MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES", "2"))
 DAY, WEEK = 1440, 10080
+MYT = dt.timezone(dt.timedelta(hours=8))
 
 
 @dataclass(frozen=True)
@@ -921,24 +922,44 @@ def track(rec: dict, candles: list[Candle], now: dt.datetime) -> list[tuple[str,
     return events
 
 
-def format_update(rec: dict, kind: str, price: float) -> str:
+def format_update(rec: dict, kind: str, price: float, when: dt.datetime | None = None) -> str:
+    """Mesej alert TP/SL gaya channel (HTML), dihantar sebagai reply pada signal asal."""
     sym = rec["symbol"].replace("/", "")
-    sign = 1 if rec["side"] == "BUY" else -1
-    p = pips(rec["symbol"], sign * (price - rec["entry"]))
+    buy = rec["side"] == "BUY"
+    p = pips(rec["symbol"], (1 if buy else -1) * (price - rec["entry"]))
     d = _decimals(rec["symbol"])
-    tag = f"{sym} {rec['side']} {rec.get('tf', '')}".rstrip() + (f" (Signal KE-{rec['number']})" if rec.get("number") else "")
-    msgs = {
-        "TP1": f"🥇 {tag}\n✅ TP1 HIT +{p} PIPS 🎯\nAlih SL ke entry (BE).",
-        "TP2": f"🥈 {tag}\n✅✅ TP2 HIT +{p} PIPS 🔥\nSL dianjak ke TP1, biar run ke TP3.",
-        "TP3": f"🥉 {tag}\n✅✅✅ TP3 HIT +{p} PIPS 🚀\nSL dianjak ke TP2. TP4 OPEN, biar baki lari 🏁",
-        "SL": f"🛑 {tag}\n❌ Kena SL {p} PIPS\nSignal ditutup. Ikut risk management, tunggu setup seterusnya.",
-        "BE": f"🔒 {tag}\nKembali ke entry, tutup BE. TP1 dah lock.",
-        "LOCK": f"🔒 {tag}\nKembali ke TP1, tutup dengan +{p} PIPS. TP2 dah lock.",
-        "LOCK2": f"🏁 {tag}\nTP4 ditutup di TP2 +{p} PIPS. Signal selesai, TP1-TP3 dah lock. Tahniah!",
-    }
-    if kind == "EXPIRE" and rec.get("stage", 0) >= 3:
-        return f"🏁 {tag}\nTP4 ditutup @ {price:.{d}f} ({p:+d} PIPS) selepas {rec.get('expire_h', 24)} jam. Signal selesai."
-    return msgs.get(kind, f"⏹ {tag}\nTamat {rec.get('expire_h', 24)} jam, tutup @ {price:.{d}f} ({p:+d} PIPS).")
+    myt = (when or dt.datetime.now(dt.timezone.utc)).astimezone(MYT)
+    n = rec.get("number")
+    name = f"SIGNAL KE-{n}" if n else "SIGNAL"
+    scalp = " SCALP ⚡" if rec.get("mode") == "SCALPING" else ""
+    at = f"(@{price:.{d}f})"
+    hours = rec.get("expire_h", 24)
+    runner = rec.get("stage", 0) >= 3
+    head, note = {
+        "TP1": (f"🎯 {name} HIT TP1 +{p} PIPS {at}", "💡 Alih SL ke entry (BE)."),
+        "TP2": (f"🎯🔥 {name} HIT TP2 +{p} PIPS {at}", "💡 SL dianjak ke TP1, biar run ke TP3."),
+        "TP3": (f"🚀 {name} HIT TP3 +{p} PIPS {at}", "🏁 SL dianjak ke TP2. TP4 OPEN, biar baki lari."),
+        "SL": (f"🛑 {name} HIT STOP LOSS {p} PIPS {at}", "Signal ditutup. Ikut risk management, tunggu setup seterusnya."),
+        "BE": (f"🔒 {name} TUTUP BREAKEVEN {at}", "Harga kembali ke entry. TP1 dah lock."),
+        "LOCK": (f"🔒 {name} TUTUP DI TP1 +{p} PIPS {at}", "TP2 dah lock. Signal selesai."),
+        "LOCK2": (f"🏁 {name} TP4 DITUTUP +{p} PIPS {at}", "SL di TP2 kena. TP1-TP3 dah lock. Tahniah!"),
+    }.get(kind, (
+        f"🏁 {name} TP4 DITUTUP {p:+d} PIPS {at}" if runner else f"⏹ {name} TAMAT, TUTUP {p:+d} PIPS {at}",
+        f"Tempoh jejak {hours} jam tamat. Signal selesai.",
+    ))
+    lines = [
+        f"🤖🔥 <b>{html.escape(BRAND)} ALERT</b>",
+        "",
+        f"📅 {myt:%d/%m/%Y}",
+        f"📡 {name}" + (f" | TF {rec['tf']}" if rec.get("tf") else ""),
+        f"📊 {sym} — {rec['side']}{scalp} {'🟢' if buy else '🔴'}",
+        "",
+        f"<b>{html.escape(head)}</b>",
+        note,
+        "",
+        f"#ZIQFX #{sym} #GOLD",
+    ]
+    return "\n".join(lines)
 
 
 def claude_comment(s: Signal) -> str:
@@ -1118,7 +1139,8 @@ def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt
                 if dry_run:
                     print(f"[update] {text}")
                 else:
-                    send_message(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], text, rec.get("msg_id"))
+                    send_message(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], text,
+                                 rec.get("msg_id"), parse_mode="HTML")
         except Exception as exc:  # noqa: BLE001
             print(f"Error update {rec['key']}: {exc}", file=sys.stderr)
             errors += 1

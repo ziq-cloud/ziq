@@ -142,11 +142,14 @@ def test_track_expires_after_24h():
 
 def test_format_update():
     rec = _rec()
-    assert "TP1 HIT +100 PIPS" in A.format_update(rec, "TP1", 2010.0)
-    assert "Signal KE-3" in A.format_update(rec, "TP1", 2010.0)
-    assert "TP3 HIT +300 PIPS" in A.format_update(rec, "TP3", 2030.0)
-    assert "-100 PIPS" in A.format_update(rec, "SL", 1990.0)
-    assert "+100 PIPS" in A.format_update(rec, "LOCK", 2010.0)
+    when = dt.datetime(2026, 12, 3, 12, 20, tzinfo=UTC)
+    msg = A.format_update(rec, "TP1", 2010.0, when)
+    assert "ALERT</b>" in msg and "📅 03/12/2026" in msg and "📡 SIGNAL KE-3 | TF M15" in msg
+    assert "📊 XAUUSD — BUY 🟢" in msg
+    assert "<b>🎯 SIGNAL KE-3 HIT TP1 +100 PIPS (@2010.00)</b>" in msg
+    assert "HIT TP3 +300 PIPS" in A.format_update(rec, "TP3", 2030.0)
+    assert "HIT STOP LOSS -100 PIPS (@1990.00)" in A.format_update(rec, "SL", 1990.0)
+    assert "TUTUP DI TP1 +100 PIPS" in A.format_update(rec, "LOCK", 2010.0)
 
 
 def test_next_number_per_month():
@@ -173,7 +176,7 @@ def test_update_open_signals_replies_and_closes(monkeypatch):
     monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "c")
     state = {"open": [_rec()]}
     sent = []
-    with mock.patch.object(A, "send_message", lambda tok, chat, text, reply: sent.append((text, reply))):
+    with mock.patch.object(A, "send_message", lambda tok, chat, text, reply, **kw: sent.append((text, reply))):
         assert A.update_open_signals(state, "XAU/USD", [bar(1, 2035, 2001)], T0, False) == 0
     assert [r for _, r in sent] == [77, 77, 77]
     assert len(state["open"]) == 1 and state["open"][0]["stage"] == 3  # TP4 masih open
@@ -452,5 +455,5 @@ def test_tp4_runner_expiry_message():
     rec = _rec()
     rec["stage"] = 3
     msg = A.format_update(rec, "EXPIRE", 2040.0)
-    assert "TP4 ditutup" in msg and "+400 PIPS" in msg
+    assert "TP4 DITUTUP +400 PIPS" in msg
     assert "TP4 OPEN" in A.format_update(rec, "TP3", 2030.0)
