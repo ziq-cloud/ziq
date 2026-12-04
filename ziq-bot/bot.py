@@ -1,0 +1,247 @@
+"""ZIQFX Telegram gold bot: /mapping /direction /zones /news (+ @mention keywords).
+
+Run modes:
+  python3 bot.py            # webhook server (Render): listens on $PORT, registers the webhook
+                            # at $PUBLIC_URL or $RENDER_EXTERNAL_URL
+  python3 bot.py --poll     # long polling (local testing; removes any webhook first)
+
+Environment:
+  TELEGRAM_BOT_TOKEN   bot token from @BotFather (required)
+  TWELVEDATA_API_KEY   Twelve Data API key (required on the host)
+  ALLOWED_CHAT_IDS     comma-separated chat ids allowed to use the bot (empty = every chat)
+  WEBHOOK_SECRET       optional; defaults to a value derived from the token
+"""
+import hashlib
+import json
+import os
+import sys
+import threading
+import time
+import traceback
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+import chart
+import market
+import news
+import replies
+
+TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
+API = f"https://api.telegram.org/bot{TOKEN}"
+ALLOWED = {x.strip() for x in os.environ.get("ALLOWED_CHAT_IDS", "").split(",") if x.strip()}
+SECRET = os.environ.get("WEBHOOK_SECRET") or hashlib.sha256(("ziq" + TOKEN).encode()).hexdigest()[:40]
+COOLDOWN = 20  # seconds per chat+command
+BOTNAME = ""
+
+KEYWORDS = [
+    ("mapping", ("mapping", "maping", "mappinh", "map", "chart", "carta")),
+    ("direction", ("direction", "direvtion", "arah", "bias", "buy", "sell", "signal", "trend")),
+    ("zones", ("zone", "zon", "support", "resistance", "level", "sr")),
+    ("news", ("news", "berita", "nfp", "cpi", "fomc", "calendar", "kalendar")),
+]
+_last = {}
+
+
+# ---------------------------------------------------------------- telegram api
+
+def tg(method, params=None, files=None, timeout=60):
+    url = f"{API}/{method}"
+    if files:
+        boundary = uuid.uuid4().hex
+        body = b""
+        for k, v in (params or {}).items():
+            body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"\r\n\r\n{v}\r\n").encode()
+        for k, (fname, data) in files.items():
+            body += (f"--{boundary}\r\nContent-Disposition: form-data; name=\"{k}\"; filename=\"{fname}\"\r\n"
+                     f"Content-Type: image/png\r\n\r\n").encode() + data + b"\r\n"
+        body += f"--{boundary}--\r\n".encode()
+        req = urllib.request.Request(url, data=body, headers={"Content-Type": f"multipart/form-data; boundary={boundary}"})
+    else:
+        req = urllib.request.Request(url, data=json.dumps(params or {}).encode(),
+                                     headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode())
+    except urllib.error.HTTPError as e:
+        return {"ok": False, "description": e.read().decode()[:300]}
+    except Exception as e:
+        return {"ok": False, "description": str(e)}
+
+
+def send_text(chat, text, reply_to=None):
+    for i in range(0, len(text), 3900):
+        p = {"chat_id": chat, "text": text[i:i + 3900], "disable_web_page_preview": True}
+        if reply_to and i == 0:
+            p["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
+        tg("sendMessage", p)
+
+
+def send_album(chat, pngs, caption, reply_to=None):
+    media = [{"type": "photo", "media": f"attach://p{i}"} for i in range(len(pngs))]
+    media[0]["caption"] = caption[:1024]
+    params = {"chat_id": chat, "media": json.dumps(media)}
+    if reply_to:
+        params["reply_parameters"] = json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})
+    r = tg("sendMediaGroup", params, files={f"p{i}": (f"p{i}.png", d) for i, d in enumerate(pngs)})
+    if not r.get("ok"):
+        raise RuntimeError(r.get("description"))
+
+
+# ---------------------------------------------------------------- commands
+
+def parse(msg):
+    """Return the command name for a message, or None if the bot should stay quiet."""
+    text = (msg.get("text") or msg.get("caption") or "").strip()
+    if not text:
+        return None
+    low = text.lower()
+    if low.startswith("/"):
+        head = low.split()[0][1:]
+        name, _, target = head.partition("@")
+        if target and BOTNAME and target != BOTNAME.lower():
+            return None
+        aliases = {"start": "help", "help": "help", "mapping": "mapping", "map": "mapping",
+                   "direction": "direction", "arah": "direction", "bias": "direction",
+                   "zones": "zones", "zone": "zones", "news": "news"}
+        return aliases.get(name)
+    mentioned = BOTNAME and f"@{BOTNAME.lower()}" in low
+    reply_to_bot = (msg.get("reply_to_message", {}).get("from", {}).get("username", "") or "").lower() == BOTNAME.lower() if BOTNAME else False
+    if not (mentioned or reply_to_bot):
+        return None
+    words = low.replace(f"@{BOTNAME.lower()}", " ")
+    for cmd, keys in KEYWORDS:
+        if any(k in words.split() or (len(k) > 3 and k in words) for k in keys):
+            return cmd
+    return "help"
+
+
+def run_command(cmd, chat, msg_id):
+    if cmd == "help":
+        send_text(chat, replies.help_text(BOTNAME), msg_id)
+        return
+    if cmd == "news":
+        tg("sendChatAction", {"chat_id": chat, "action": "typing"})
+        send_text(chat, news.news_text(), msg_id)
+        return
+    tg("sendChatAction", {"chat_id": chat, "action": "upload_photo" if cmd == "mapping" else "typing"})
+    try:
+        s = market.snapshot()
+    except market.DataError:
+        send_text(chat, "Maaf, data harga gold tak dapat diambil sekarang. Cuba lagi dalam beberapa minit. 🙏", msg_id)
+        return
+    if cmd == "direction":
+        send_text(chat, replies.direction_text(s), msg_id)
+    elif cmd == "zones":
+        send_text(chat, replies.zones_text(s), msg_id)
+    elif cmd == "mapping":
+        sub = f"Harga {s['price']:.2f} • Bias {s['main']} • {s['focus']}"
+        d1 = chart.render(s["bars"]["d1"], s["d1_sup"], s["d1_res"], "XAUUSD • D1 MAPPING", sub, n=45)
+        h1 = chart.render(s["bars"]["h1"], s["h1_sup"], s["h1_res"], "XAUUSD • H1 MAPPING", sub, n=80)
+        try:
+            send_album(chat, [d1, h1], replies.mapping_caption(s), msg_id)
+        except RuntimeError:
+            send_text(chat, replies.zones_text(s), msg_id)
+
+
+def handle_update(upd):
+    msg = upd.get("message") or upd.get("channel_post")
+    if not msg:
+        return
+    chat = str(msg["chat"]["id"])
+    if ALLOWED and chat not in ALLOWED:
+        return
+    cmd = parse(msg)
+    if not cmd:
+        return
+    key = (chat, cmd)
+    if time.time() - _last.get(key, 0) < COOLDOWN:
+        return
+    _last[key] = time.time()
+    try:
+        run_command(cmd, chat, msg.get("message_id"))
+    except Exception:
+        traceback.print_exc()
+        send_text(chat, "Maaf, ada masalah teknikal. Cuba lagi sebentar. 🙏", msg.get("message_id"))
+
+
+# ---------------------------------------------------------------- server / polling
+
+class Hook(BaseHTTPRequestHandler):
+    def _ok(self, body=b"ok"):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self._ok(b"ZIQFX gold bot is running")
+
+    def do_HEAD(self):
+        self.send_response(200)
+        self.end_headers()
+
+    def do_POST(self):
+        n = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(n)
+        if self.headers.get("X-Telegram-Bot-Api-Secret-Token") != SECRET:
+            self.send_response(403)
+            self.end_headers()
+            return
+        self._ok()
+        try:
+            upd = json.loads(raw)
+        except json.JSONDecodeError:
+            return
+        threading.Thread(target=handle_update, args=(upd,), daemon=True).start()
+
+    def log_message(self, *a):
+        pass
+
+
+def setup_identity():
+    global BOTNAME
+    me = tg("getMe")
+    BOTNAME = me.get("result", {}).get("username", "") if me.get("ok") else ""
+    tg("setMyCommands", {"commands": [
+        {"command": "mapping", "description": "Chart D1 + H1 dengan zon support/resistance"},
+        {"command": "direction", "description": "Bias gold sekarang + zon BUY/SELL"},
+        {"command": "zones", "description": "Zon support & resistance harian"},
+        {"command": "news", "description": "News high impact USD minggu ini"},
+        {"command": "help", "description": "Senarai command"},
+    ]})
+    print(f"bot @{BOTNAME or '?'} ready", flush=True)
+
+
+def serve():
+    port = int(os.environ.get("PORT", "8080"))
+    public = (os.environ.get("PUBLIC_URL") or os.environ.get("RENDER_EXTERNAL_URL") or "").rstrip("/")
+    setup_identity()
+    if public:
+        r = tg("setWebhook", {"url": f"{public}/telegram", "secret_token": SECRET,
+                              "allowed_updates": ["message"], "drop_pending_updates": False})
+        print("setWebhook:", r.get("ok"), r.get("description", ""), flush=True)
+    else:
+        print("PUBLIC_URL / RENDER_EXTERNAL_URL not set: webhook not registered", flush=True)
+    ThreadingHTTPServer(("0.0.0.0", port), Hook).serve_forever()
+
+
+def poll():
+    setup_identity()
+    tg("deleteWebhook", {"drop_pending_updates": True})
+    off = 0
+    while True:
+        r = tg("getUpdates", {"offset": off, "timeout": 50, "allowed_updates": ["message"]}, timeout=70)
+        for u in r.get("result", []) if r.get("ok") else []:
+            off = u["update_id"] + 1
+            threading.Thread(target=handle_update, args=(u,), daemon=True).start()
+        if not r.get("ok"):
+            time.sleep(5)
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        sys.exit("TELEGRAM_BOT_TOKEN is not set")
+    poll() if "--poll" in sys.argv else serve()
