@@ -14,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 MYT = timezone(timedelta(hours=8))
 TD_URL = "https://api.twelvedata.com/time_series"
-TD_KEY = os.environ.get("TWELVEDATA_API_KEY", "proxy-injected")
+TD_KEY = os.environ.get("TWELVEDATA_API_KEY", "proxy-injected").strip()
 
 # timeframe -> (Twelve Data interval, bars, cache seconds, swing half-width)
 TFS = {
