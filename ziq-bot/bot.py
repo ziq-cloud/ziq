@@ -1,4 +1,4 @@
-"""ZIQFX Telegram gold bot: /mapping /direction /zones /news (+ @mention keywords).
+"""ZIQFX Telegram gold bot: /mapping [tf] /direction /zones /news (+ @mention keywords).
 
 Run modes:
   python3 bot.py            # webhook server (Render): listens on $PORT, registers the webhook
@@ -124,7 +124,18 @@ def parse(msg):
     return "help"
 
 
-def run_command(cmd, chat, msg_id):
+TF_WORDS = {"d1": "d1", "daily": "d1", "h4": "h4", "4h": "h4", "h1": "h1", "1h": "h1",
+            "m30": "m30", "30m": "m30", "m15": "m15", "15m": "m15", "m5": "m5", "5m": "m5"}
+
+
+def find_tfs(text):
+    """Timeframes named in a message, in canonical order; empty means all six."""
+    words = {w.strip(".,!?/").lower() for w in (text or "").split()}
+    found = {TF_WORDS[w] for w in words if w in TF_WORDS}
+    return [tf for tf in market.ORDER if tf in found]
+
+
+def run_command(cmd, chat, msg_id, text=""):
     if cmd == "help":
         send_text(chat, replies.help_text(BOTNAME), msg_id)
         return
@@ -143,11 +154,23 @@ def run_command(cmd, chat, msg_id):
     elif cmd == "zones":
         send_text(chat, replies.zones_text(s), msg_id)
     elif cmd == "mapping":
+        tfs = find_tfs(text) or market.ORDER
         sub = f"Harga {s['price']:.2f} • Bias {s['main']} • {s['focus']}"
-        d1 = chart.render(s["bars"]["d1"], s["d1_sup"], s["d1_res"], "XAUUSD • D1 MAPPING", sub, n=45)
-        h1 = chart.render(s["bars"]["h1"], s["h1_sup"], s["h1_res"], "XAUUSD • H1 MAPPING", sub, n=80)
+        pngs = []
+        for tf in tfs:
+            sup, res = s["zones"][tf]
+            pngs.append(chart.render(s["bars"][tf], sup, res, f"XAUUSD • {market.LABEL[tf]} MAPPING", sub,
+                                     n=market.CHART_BARS[tf]))
         try:
-            send_album(chat, [d1, h1], replies.mapping_caption(s), msg_id)
+            if len(pngs) == 1:
+                r = tg("sendPhoto", {"chat_id": chat, "caption": replies.mapping_caption(s, tfs)[:1024],
+                                     "reply_parameters": json.dumps({"message_id": msg_id,
+                                                                     "allow_sending_without_reply": True})},
+                       files={"photo": ("chart.png", pngs[0])})
+                if not r.get("ok"):
+                    raise RuntimeError(r.get("description"))
+            else:
+                send_album(chat, pngs, replies.mapping_caption(s, tfs), msg_id)
         except RuntimeError:
             send_text(chat, replies.zones_text(s), msg_id)
 
@@ -162,12 +185,13 @@ def handle_update(upd):
     cmd = parse(msg)
     if not cmd:
         return
-    key = (chat, cmd)
+    text = msg.get("text") or msg.get("caption") or ""
+    key = (chat, cmd, tuple(find_tfs(text)) if cmd == "mapping" else ())
     if time.time() - _last.get(key, 0) < COOLDOWN:
         return
     _last[key] = time.time()
     try:
-        run_command(cmd, chat, msg.get("message_id"))
+        run_command(cmd, chat, msg.get("message_id"), text)
     except Exception:
         traceback.print_exc()
         send_text(chat, "Maaf, ada masalah teknikal. Cuba lagi sebentar. 🙏", msg.get("message_id"))
@@ -230,7 +254,7 @@ def setup_identity():
     BOTNAME = me.get("result", {}).get("username", "") if me.get("ok") else ""
     STATUS["getMe"] = f"ok @{BOTNAME}" if me.get("ok") else f"FAILED {me.get('description', '')}"
     tg("setMyCommands", {"commands": [
-        {"command": "mapping", "description": "Chart D1 + H1 dengan zon support/resistance"},
+        {"command": "mapping", "description": "Chart 6 TF (D1–M5) dengan zon; /mapping h4 untuk satu TF"},
         {"command": "direction", "description": "Bias gold sekarang + zon BUY/SELL"},
         {"command": "zones", "description": "Zon support & resistance harian"},
         {"command": "news", "description": "News high impact USD minggu ini"},

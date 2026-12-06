@@ -4,8 +4,9 @@ Bot ini menjawab dalam group INDICATOR SUPPORT bila ahli taip command atau tag b
 
 | Command | Jawapan |
 |---|---|
-| `/mapping` | Chart D1 + H1 dengan zon support/resistance |
-| `/direction` | Bias gold (D1/H4 + H1), harga semasa, zon BUY/SELL dan target |
+| `/mapping` | 6 chart (D1, H4, H1, M30, M15, M5) dengan zon support/resistance setiap TF |
+| `/mapping h4` | Chart satu TF sahaja (d1, h4, h1, m30, m15, m5; boleh lebih dari satu, contoh `/mapping h1 m15`) |
+| `/direction` | Bias utama (D1/H4), intraday (H1/M30), entry timing (M15/M5), struktur setiap TF, zon BUY/SELL dan target |
 | `/zones` | Zon support & resistance harian (D1) |
 | `/news` | News high impact USD minggu ini (waktu Malaysia) |
 | `/help` | Senarai command |
@@ -14,10 +15,10 @@ Boleh juga tag bot, contohnya `@ZIQAGENT mapping gold`, `@ZIQAGENT direction`, `
 
 Analisis berasaskan rule, tanpa AI:
 - trend EMA20/EMA50;
-- struktur swing HH/HL atau LH/LL pada D1, H4 dan H1;
+- struktur swing HH/HL atau LH/LL pada D1, H4, H1, M30, M15 dan M5;
 - zon yang dikumpul dari swing high/low.
 
-Data diambil dari Twelve Data dan disimpan sementara (D1 30 minit, H1 10 minit, M15 5 minit) supaya tak lebih had pakej percuma. Setiap jawapan ada disclaimer "bukan nasihat kewangan".
+Data diambil dari Twelve Data dan disimpan sementara (D1 60 minit, H4 30 minit, H1/M30 15 minit, M15 10 minit, M5 5 minit; maksimum 7 request seminit) supaya tak lebih had pakej percuma. Setiap jawapan ada disclaimer "bukan nasihat kewangan".
 
 ## Pasang di Render (percuma)
 

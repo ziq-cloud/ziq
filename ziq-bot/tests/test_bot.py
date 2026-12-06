@@ -85,3 +85,9 @@ def test_status_has_no_secret():
 def test_clean_token_undoes_smart_dash():
     assert bot.clean_token(" 123:AB\u2014cd\n") == "123:AB--cd"
     assert bot.clean_token("'123:AB-cd'") == "123:AB-cd"
+
+
+def test_find_tfs():
+    assert bot.find_tfs("/mapping h4") == ["h4"]
+    assert bot.find_tfs("@ZIQAGENT mapping m15 dan d1") == ["d1", "m15"]
+    assert bot.find_tfs("/mapping") == []

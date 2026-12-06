@@ -18,12 +18,18 @@ TD_KEY = os.environ.get("TWELVEDATA_API_KEY", "proxy-injected").strip()
 
 # timeframe -> (Twelve Data interval, bars, cache seconds, swing half-width)
 TFS = {
-    "d1": ("1day", 150, 1800, 2),
-    "h4": ("4h", 300, 900, 2),
-    "h1": ("1h", 300, 600, 2),
-    "m15": ("15min", 200, 300, 3),
+    "d1": ("1day", 150, 3600, 2),
+    "h4": ("4h", 300, 1800, 2),
+    "h1": ("1h", 300, 900, 2),
+    "m30": ("30min", 300, 900, 2),
+    "m15": ("15min", 500, 600, 3),
+    "m5": ("5min", 1000, 300, 3),
 }
-LABEL = {"d1": "D1", "h4": "H4", "h1": "H1", "m15": "M15"}
+ORDER = ["d1", "h4", "h1", "m30", "m15", "m5"]
+# zone lookback (bars) and candles drawn on the chart per timeframe
+ZONE_LOOKBACK = {"d1": 60, "h4": 90, "h1": 120, "m30": 120, "m15": 120, "m5": 150}
+CHART_BARS = {"d1": 45, "h4": 60, "h1": 80, "m30": 80, "m15": 90, "m5": 100}
+LABEL = {"d1": "D1", "h4": "H4", "h1": "H1", "m30": "M30", "m15": "M15", "m5": "M5"}
 
 _cache = {}
 _lock = threading.Lock()
@@ -51,6 +57,23 @@ def is_market_open_now(now=None):
     return market_open(now.strftime("%Y-%m-%d %H:%M"))
 
 
+_calls = []
+_rl = threading.Lock()
+
+
+def _rate_limit(per_min=7):
+    """Twelve Data free tier allows 8 requests per minute; stay under it."""
+    with _rl:
+        while True:
+            now = time.time()
+            while _calls and now - _calls[0] > 61:
+                _calls.pop(0)
+            if len(_calls) < per_min:
+                _calls.append(now)
+                return
+            time.sleep(61 - (now - _calls[0]))
+
+
 def _fetch(tf):
     iv, n, _, _ = TFS[tf]
     q = urllib.parse.urlencode({"symbol": "XAU/USD", "interval": iv, "outputsize": n,
@@ -58,6 +81,7 @@ def _fetch(tf):
     req = urllib.request.Request(f"{TD_URL}?{q}", headers={"Authorization": f"apikey {TD_KEY}"})
     last = None
     for attempt in range(3):
+        _rate_limit()
         try:
             with urllib.request.urlopen(req, timeout=25) as r:
                 d = json.loads(r.read().decode())
@@ -154,8 +178,20 @@ def zones(bs, k=2, lookback=60, max_each=4):
             mid = (lo + hi) / 2
             lo, hi = mid - 0.06 * a, mid + 0.06 * a
         zs.append({"lo": round(lo, 2), "hi": round(hi, 2), "touches": len(g)})
-    sup = sorted([z for z in zs if (z["lo"] + z["hi"]) / 2 < price], key=lambda z: -z["hi"])[:max_each]
-    res = sorted([z for z in zs if (z["lo"] + z["hi"]) / 2 >= price], key=lambda z: z["lo"])[:max_each]
+    # keep zones visibly apart: at least 0.4 ATR or 0.25% of price, whichever is larger
+    gap = max(0.4 * a, 0.0025 * price)
+
+    def pick(cands, far):
+        out = []
+        for zn in cands:
+            if all(abs(far(zn) - far(o)) >= gap for o in out):
+                out.append(zn)
+            if len(out) == max_each:
+                break
+        return out
+
+    sup = pick(sorted([z for z in zs if (z["lo"] + z["hi"]) / 2 < price], key=lambda z: -z["hi"]), lambda z: z["hi"])
+    res = pick(sorted([z for z in zs if (z["lo"] + z["hi"]) / 2 >= price], key=lambda z: z["lo"]), lambda z: z["lo"])
     return sup, res
 
 
@@ -176,13 +212,18 @@ def tf_state(bs, k=2):
             "last_high": hs[-1] if hs else None, "last_low": ls[-1] if ls else None}
 
 
+def _score(states, tfs):
+    return sum(states[t]["trend_score"] + states[t]["structure_score"] for t in tfs)
+
+
+def _lab(s, hi):
+    return "BULLISH" if s >= hi else "BEARISH" if s <= -hi else "NEUTRAL"
+
+
 def bias_from(states):
-    """states: {tf: tf_state}. Weighted: D1 and H4 count for the main bias, H1 for intraday."""
-    main = sum(states[t]["trend_score"] + states[t]["structure_score"] for t in ("d1", "h4"))
-    intra = sum(states[t]["trend_score"] + states[t]["structure_score"] for t in ("h1",))
-    def lab(s, hi):
-        return "BULLISH" if s >= hi else "BEARISH" if s <= -hi else "NEUTRAL"
-    return lab(main, 2), lab(intra, 1)
+    """Main bias from D1+H4, intraday from H1+M30, entry timing from M15+M5."""
+    return (_lab(_score(states, ("d1", "h4")), 2), _lab(_score(states, ("h1", "m30")), 2),
+            _lab(_score(states, ("m15", "m5")), 2))
 
 
 def focus_for(main, intra):
@@ -199,20 +240,31 @@ def focus_for(main, intra):
 
 # ---------------------------------------------------------------- snapshot
 
+def session_hl(m5):
+    """High/low of the current trading day (07:00 MYT -> next 05:00) from M5 bars."""
+    last = datetime.strptime(m5[-1]["t"][:16], "%Y-%m-%d %H:%M")
+    start = last.replace(hour=7, minute=0)
+    if last.hour < 7:
+        start -= timedelta(days=1)
+    s = start.strftime("%Y-%m-%d %H:%M")
+    day = [b for b in m5 if b["t"][:16] >= s] or m5[-1:]
+    return max(b["h"] for b in day), min(b["l"] for b in day)
+
+
 def snapshot():
     """Fetch every timeframe and return the full analysis used by the bot commands."""
-    data = {tf: bars(tf) for tf in TFS}
-    states = {tf: tf_state(data[tf], TFS[tf][3]) for tf in TFS}
-    main, intra = bias_from(states)
-    d1_sup, d1_res = zones(data["d1"], 2, 60)
-    h1_sup, h1_res = zones(data["h1"], 2, 120, 3)
-    last = data["m15"][-1]
+    data = {tf: bars(tf) for tf in ORDER}
+    states = {tf: tf_state(data[tf], TFS[tf][3]) for tf in ORDER}
+    main, intra, entry = bias_from(states)
+    zs = {tf: zones(data[tf], TFS[tf][3], ZONE_LOOKBACK[tf], 4 if tf == "d1" else 3) for tf in ORDER}
+    last = data["m5"][-1]
     d1 = data["d1"]
     return {
-        "bars": data, "states": states, "main": main, "intra": intra, "focus": focus_for(main, intra),
+        "bars": data, "states": states, "zones": zs,
+        "main": main, "intra": intra, "entry": entry, "focus": focus_for(main, intra),
         "price": last["c"], "time": last["t"],
-        "day_high": d1[-1]["h"], "day_low": d1[-1]["l"],
+        "day_high": session_hl(data["m5"])[0], "day_low": session_hl(data["m5"])[1],
         "prev_high": d1[-2]["h"], "prev_low": d1[-2]["l"],
-        "d1_sup": d1_sup, "d1_res": d1_res, "h1_sup": h1_sup, "h1_res": h1_res,
+        "d1_sup": zs["d1"][0], "d1_res": zs["d1"][1], "h1_sup": zs["h1"][0], "h1_res": zs["h1"][1],
         "open": is_market_open_now(),
     }
