@@ -29,7 +29,13 @@ import market
 import news
 import replies
 
-TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip().strip("\"'")
+def clean_token(raw):
+    """Undo phone autocorrect: iOS 'smart punctuation' turns '--' into an em dash when pasting."""
+    t = raw.strip().strip("\"'").replace("\u2014", "--").replace("\u2013", "-")
+    return "".join(ch for ch in t if ch.isascii() and not ch.isspace())
+
+
+TOKEN = clean_token(os.environ.get("TELEGRAM_BOT_TOKEN", ""))
 API = f"https://api.telegram.org/bot{TOKEN}"
 ALLOWED = {x.strip() for x in os.environ.get("ALLOWED_CHAT_IDS", "").split(",") if x.strip()}
 SECRET = os.environ.get("WEBHOOK_SECRET") or hashlib.sha256(("ziq" + TOKEN).encode()).hexdigest()[:40]

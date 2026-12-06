@@ -80,3 +80,8 @@ def test_status_has_no_secret():
     bot.TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"
     txt = bot.status_text()
     assert "123456" in txt and "ABCDEF" not in txt
+
+
+def test_clean_token_undoes_smart_dash():
+    assert bot.clean_token(" 123:AB\u2014cd\n") == "123:AB--cd"
+    assert bot.clean_token("'123:AB-cd'") == "123:AB-cd"
