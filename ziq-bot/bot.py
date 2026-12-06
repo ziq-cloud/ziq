@@ -177,6 +177,9 @@ class Hook(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/status"):
+            self._ok(status_text().encode())
+            return
         self._ok(b"ZIQFX gold bot is running")
 
     def do_HEAD(self):
@@ -201,10 +204,25 @@ class Hook(BaseHTTPRequestHandler):
         pass
 
 
+STATUS = {"getMe": "not run", "setWebhook": "not run"}
+
+
+def status_text():
+    """Diagnostics page (no secrets): bot id prefix of the token, getMe and setWebhook results."""
+    bot_id = TOKEN.split(":")[0] if ":" in TOKEN else "?"
+    shape = "ok" if (":" in TOKEN and len(TOKEN.split(":")[1]) >= 30) else "BAD FORMAT"
+    return (f"ZIQFX gold bot status\n"
+            f"token bot id: {bot_id} (format {shape}, length {len(TOKEN)})\n"
+            f"getMe: {STATUS['getMe']}\n"
+            f"setWebhook: {STATUS['setWebhook']}\n"
+            f"twelvedata key set: {'yes' if market.TD_KEY and market.TD_KEY != 'proxy-injected' else 'NO'}\n")
+
+
 def setup_identity():
     global BOTNAME
     me = tg("getMe")
     BOTNAME = me.get("result", {}).get("username", "") if me.get("ok") else ""
+    STATUS["getMe"] = f"ok @{BOTNAME}" if me.get("ok") else f"FAILED {me.get('description', '')}"
     tg("setMyCommands", {"commands": [
         {"command": "mapping", "description": "Chart D1 + H1 dengan zon support/resistance"},
         {"command": "direction", "description": "Bias gold sekarang + zon BUY/SELL"},
@@ -222,6 +240,7 @@ def serve():
     if public:
         r = tg("setWebhook", {"url": f"{public}/telegram", "secret_token": SECRET,
                               "allowed_updates": ["message"], "drop_pending_updates": False})
+        STATUS["setWebhook"] = f"{r.get('ok')} {r.get('description', '')} -> {public}/telegram"
         print("setWebhook:", r.get("ok"), r.get("description", ""), flush=True)
     else:
         print("PUBLIC_URL / RENDER_EXTERNAL_URL not set: webhook not registered", flush=True)

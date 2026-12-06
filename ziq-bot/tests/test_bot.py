@@ -74,3 +74,9 @@ def test_news_filter():
     assert [r["title"] for r in out] == ["Non-Farm Employment Change"]
     assert out[0]["dt"].hour == 21 and out[0]["dt"].minute == 30
     assert news.fmt_time(out[0]["dt"]) == "Jumaat 4/12 • 9:30 PM"
+
+
+def test_status_has_no_secret():
+    bot.TOKEN = "123456:ABCDEFGHIJKLMNOPQRSTUVWXYZabcdef"
+    txt = bot.status_text()
+    assert "123456" in txt and "ABCDEF" not in txt
