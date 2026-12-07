@@ -91,3 +91,45 @@ def test_find_tfs():
     assert bot.find_tfs("/mapping h4") == ["h4"]
     assert bot.find_tfs("@ZIQAGENT mapping m15 dan d1") == ["d1", "m15"]
     assert bot.find_tfs("/mapping") == []
+
+
+ROWS = [
+    {"title": "FOMC Statement", "country": "USD", "date": "2026-12-09T14:00:00-05:00", "impact": "High",
+     "forecast": "", "previous": ""},
+    {"title": "Federal Funds Rate", "country": "USD", "date": "2026-12-09T14:00:00-05:00", "impact": "High",
+     "forecast": "4.25%", "previous": "4.00%"},
+    {"title": "CPI m/m", "country": "USD", "date": "2026-12-10T08:30:00-05:00", "impact": "High",
+     "forecast": "0.0%", "previous": "0.4%"},
+    {"title": "Unemployment Claims", "country": "USD", "date": "2026-12-10T08:30:00-05:00", "impact": "High",
+     "forecast": "230K", "previous": "220K"},
+]
+
+
+def test_num():
+    assert news.num("90K") == 90000 and news.num("-0.1%") == -0.1 and news.num("—") is None and news.num("") is None
+
+
+def test_next_release_and_expectation():
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=market.MYT)
+    evs = news.next_release(ROWS, now)
+    assert {e["title"] for e in evs} == {"FOMC Statement", "Federal Funds Rate"}
+    assert evs[0]["dt"].hour == 3  # Thu 10 Dec 03:00 MYT
+    cpi = news.next_release(ROWS, now, ["cpi"])
+    assert [e["title"] for e in cpi] == ["CPI m/m"] and news.expectation(cpi[0]) == -1
+    claims = [e for e in news.upcoming(ROWS, now, 50) if "Claims" in e["title"]][0]
+    assert news.expectation(claims) == -1  # more claims = weaker USD
+    assert news.next_release(ROWS, now, ["gdp"]) == []
+
+
+def test_prediction_text():
+    import replies
+    z = lambda lo, hi: {"lo": lo, "hi": hi, "touches": 1}
+    st = {"atr": 20, "trend": "bullish", "structure": "x"}
+    s = {"price": 3800, "main": "BULLISH", "intra": "BULLISH", "states": {"h1": st},
+         "h1_res": [z(3836, 3842)], "h1_sup": [z(3774, 3781)],
+         "zones": {"h4": ([z(3755, 3760)], [z(3859, 3873)])}, "d1_res": [z(3969, 3983)], "d1_sup": [z(3726, 3738)]}
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=market.MYT)
+    txt = replies.prediction_text(s, news.next_release(ROWS, now, ["cpi"]))
+    assert "CPI m/m" in txt and "3836" in txt and "3781" in txt and "Bukan nasihat" in txt
+    assert "lebih lemah" in txt
+    assert "Tiada news" in replies.prediction_text(s, [])

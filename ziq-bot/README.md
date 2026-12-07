@@ -9,6 +9,7 @@ Bot ini menjawab dalam group INDICATOR SUPPORT bila ahli taip command atau tag b
 | `/direction` | Bias utama (D1/H4), intraday (H1/M30), entry timing (M15/M5), struktur setiap TF, zon BUY/SELL dan target |
 | `/zones` | Zon support & resistance harian (D1) |
 | `/news` | News high impact USD minggu ini (waktu Malaysia) |
+| `/prediction` | Senario gold untuk news high impact seterusnya: forecast vs previous, jangkaan pasaran, target naik/turun dari zon live (`/prediction cpi`, `/prediction fomc`, `/prediction nfp`) |
 | `/help` | Senarai command |
 
 Boleh juga tag bot, contohnya `@ZIQAGENT mapping gold`, `@ZIQAGENT direction`, `@ZIQAGENT support mana`, atau reply pada mesej bot.

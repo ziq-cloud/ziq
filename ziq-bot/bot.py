@@ -1,4 +1,4 @@
-"""ZIQFX Telegram gold bot: /mapping [tf] /direction /zones /news (+ @mention keywords).
+"""ZIQFX Telegram gold bot: /mapping [tf] /direction /zones /news /prediction (+ @mention keywords).
 
 Run modes:
   python3 bot.py            # webhook server (Render): listens on $PORT, registers the webhook
@@ -46,6 +46,7 @@ KEYWORDS = [
     ("mapping", ("mapping", "maping", "mappinh", "map", "chart", "carta")),
     ("direction", ("direction", "direvtion", "arah", "bias", "buy", "sell", "signal", "trend")),
     ("zones", ("zone", "zon", "support", "resistance", "level", "sr")),
+    ("prediction", ("prediction", "predict", "ramalan", "senario", "forecast")),
     ("news", ("news", "berita", "nfp", "cpi", "fomc", "calendar", "kalendar")),
 ]
 _last = {}
@@ -111,7 +112,8 @@ def parse(msg):
             return None
         aliases = {"start": "help", "help": "help", "mapping": "mapping", "map": "mapping",
                    "direction": "direction", "arah": "direction", "bias": "direction",
-                   "zones": "zones", "zone": "zones", "news": "news"}
+                   "zones": "zones", "zone": "zones", "news": "news",
+                   "prediction": "prediction", "predict": "prediction", "ramalan": "prediction"}
         return aliases.get(name)
     mentioned = BOTNAME and f"@{BOTNAME.lower()}" in low
     reply_to_bot = (msg.get("reply_to_message", {}).get("from", {}).get("username", "") or "").lower() == BOTNAME.lower() if BOTNAME else False
@@ -143,13 +145,24 @@ def run_command(cmd, chat, msg_id, text=""):
         tg("sendChatAction", {"chat_id": chat, "action": "typing"})
         send_text(chat, news.news_text(), msg_id)
         return
+    events = None
+    if cmd == "prediction":
+        tg("sendChatAction", {"chat_id": chat, "action": "typing"})
+        try:
+            words = [w.strip(".,!?").lower() for w in text.split()]
+            events = news.release_events(words)
+        except Exception:
+            send_text(chat, "Maaf, kalendar ekonomi tak dapat diambil sekarang. Cuba lagi sebentar. 🙏", msg_id)
+            return
     tg("sendChatAction", {"chat_id": chat, "action": "upload_photo" if cmd == "mapping" else "typing"})
     try:
         s = market.snapshot()
     except market.DataError:
         send_text(chat, "Maaf, data harga gold tak dapat diambil sekarang. Cuba lagi dalam beberapa minit. 🙏", msg_id)
         return
-    if cmd == "direction":
+    if cmd == "prediction":
+        send_text(chat, replies.prediction_text(s, events), msg_id)
+    elif cmd == "direction":
         send_text(chat, replies.direction_text(s), msg_id)
     elif cmd == "zones":
         send_text(chat, replies.zones_text(s), msg_id)
@@ -258,6 +271,7 @@ def setup_identity():
         {"command": "direction", "description": "Bias gold sekarang + zon BUY/SELL"},
         {"command": "zones", "description": "Zon support & resistance harian"},
         {"command": "news", "description": "News high impact USD minggu ini"},
+        {"command": "prediction", "description": "Senario gold untuk news high impact seterusnya (cth /prediction cpi)"},
         {"command": "help", "description": "Senarai command"},
     ]})
     print(f"bot @{BOTNAME or '?'} ready", flush=True)

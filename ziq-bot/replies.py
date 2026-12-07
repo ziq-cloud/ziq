@@ -34,7 +34,8 @@ def help_text(botname):
         "📊 /mapping h4 — chart satu TF sahaja (d1, h4, h1, m30, m15, m5)\n"
         "🧭 /direction — bias gold sekarang + zon BUY/SELL\n"
         "🎯 /zones — senarai zon support & resistance harian\n"
-        "📰 /news — news high impact USD minggu ini\n\n"
+        "📰 /news — news high impact USD minggu ini\n"
+        "🔮 /prediction — senario gold untuk news seterusnya (cth /prediction cpi, /prediction fomc)\n\n"
         f"Boleh juga tag {at}, contoh: \"{at} mapping gold\" atau \"{at} direction\".\n\n" + DISCLAIMER
     )
 
@@ -121,4 +122,49 @@ def mapping_caption(s, tfs=None):
         lines.append(f"{TREND_EMOJI[st['trend']]} {LABEL[tf]} "
                      + (f"R {z(res[0])}" if res else "R —") + " | " + (f"S {z(sup[0])}" if sup else "S —"))
     lines += ["", DISCLAIMER]
+    return "\n".join(lines)
+
+
+def prediction_text(s, events):
+    """Rule-based news scenarios with live zones. `events`: one release time from news.next_release()."""
+    from news import expectation, fmt_time
+    if not events:
+        return ("🔮 ZIQFX | NEWS PREDICTION\n\nTiada news high impact USD yang akan datang dalam kalendar minggu ini. ✅\n\n"
+                + DISCLAIMER)
+    gap = 0.5 * s["states"]["h1"]["atr"]
+    res = s["h1_res"] + s["zones"]["h4"][1] + s["d1_res"]
+    sup = s["h1_sup"] + s["zones"]["h4"][0] + s["d1_sup"]
+    up = spaced(sorted(x["lo"] for x in res if x["lo"] > s["price"] + gap), gap)
+    dn = spaced(sorted((x["hi"] for x in sup if x["hi"] < s["price"] - gap), reverse=True), gap)
+    lines = ["🔮 ZIQFX | NEWS PREDICTION", f"📰 {', '.join(e['title'] for e in events)}",
+             f"⏰ {fmt_time(events[0]['dt'])} waktu Malaysia", "", "📊 Forecast vs Previous:"]
+    score = 0
+    for e in events:
+        x = expectation(e)
+        score += x
+        tag = {1: "jangkaan lebih kuat", -1: "jangkaan lebih lemah", 0: "tiada perubahan / belum ada data"}[x]
+        lines.append(f"• {e['title']}: Forecast {e['forecast']} | Previous {e['previous']} → {tag}")
+    lines.append("")
+    if score > 0:
+        lines.append("🧠 Jangkaan pasaran: data AS dijangka lebih kuat → USD cenderung kuat → tekanan kepada gold. "
+                     "Tapi kalau actual lebih lemah dari forecast, reaksi boleh terbalik dengan kuat.")
+    elif score < 0:
+        lines.append("🧠 Jangkaan pasaran: data AS dijangka lebih lemah → USD cenderung lemah → menyokong gold. "
+                     "Tapi kalau actual lebih kuat dari forecast, gold boleh jatuh mendadak.")
+    else:
+        lines.append("🧠 Jangkaan pasaran: tiada arah jelas dari forecast — reaksi gold bergantung sepenuhnya "
+                     "pada beza actual vs forecast.")
+    if any(k in " ".join(e["title"].lower() for e in events) for k in ("fomc", "federal funds", "powell")):
+        lines.append("🏦 FOMC: nada hawkish (kekal ketat / naik kadar) biasanya negatif untuk gold; "
+                     "nada dovish (isyarat potong kadar) biasanya positif untuk gold.")
+    lines += ["", f"📍 Harga semasa: {s['price']:.2f} • Bias {s['main']} • Intraday {s['intra']}", ""]
+    lines.append("🟢 Data LEMAH (bawah forecast) → USD lemah → gold berpotensi naik"
+                 + (f" ke {' → '.join(str(v) for v in up)}" if up else ""))
+    lines.append("🔴 Data KUAT (atas forecast) → USD kuat → gold berpotensi turun"
+                 + (f" ke {' → '.join(str(v) for v in dn)}" if dn else ""))
+    if up and dn:
+        lines.append(f"🟡 SELARI jangkaan → kemungkinan whipsaw dalam range {dn[0]}–{up[0]}")
+    lines += ["", "⚠️ Elak entry 15 minit sebelum dan selepas news. Spread dan slippage boleh melebar.",
+              "Ini senario, bukan ramalan angka actual. Tunggu candle M15 close selepas news + retest.",
+              "", DISCLAIMER]
     return "\n".join(lines)

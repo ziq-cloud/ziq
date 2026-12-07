@@ -64,3 +64,61 @@ def news_text(now=None):
         lines.append(f"🔴 {fmt_time(r['dt'])}\n   {r['title']} — Forecast {r['forecast']} | Previous {r['previous']}")
     lines += ["", "⚠️ Elak entry 15 minit sebelum dan selepas news. Spread dan slippage boleh melebar."]
     return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- /prediction
+
+ALIASES = {
+    "nfp": ("non-farm", "nonfarm"), "payroll": ("non-farm", "nonfarm"),
+    "cpi": ("cpi",), "inflasi": ("cpi",), "ppi": ("ppi",), "pce": ("pce",),
+    "fomc": ("fomc", "federal funds"), "fed": ("fomc", "federal funds", "powell"),
+    "gdp": ("gdp",), "retail": ("retail",), "jolts": ("jolts", "job openings"),
+    "claims": ("claims",), "unemployment": ("unemployment",), "ism": ("ism",),
+}
+# releases where a HIGHER number means a WEAKER economy / weaker USD
+INVERSE = ("unemployment", "claims")
+
+
+def num(v):
+    """'90K' -> 90000.0, '-0.1%' -> -0.1, '—'/'' -> None."""
+    if not v or v in ("—", "-"):
+        return None
+    s = str(v).strip().replace(",", "").replace("%", "")
+    mult = 1.0
+    if s and s[-1] in "KMBT":
+        mult = {"K": 1e3, "M": 1e6, "B": 1e9, "T": 1e12}[s[-1]]
+        s = s[:-1]
+    try:
+        return float(s) * mult
+    except ValueError:
+        return None
+
+
+def next_release(rows, now=None, words=()):
+    """Events of the nearest upcoming high-impact USD release time (optionally matching keywords)."""
+    keys = []
+    for w in words:
+        keys += list(ALIASES.get(w.lower(), ()))
+    now = now or datetime.now(MYT)
+    evs = [e for e in upcoming(rows, now, limit=50) if e["dt"] >= now]
+    if keys:
+        evs = [e for e in evs if any(k in e["title"].lower() for k in keys)]
+    if not evs:
+        return []
+    t0 = evs[0]["dt"]
+    return [e for e in evs if e["dt"] == t0]
+
+
+def expectation(ev):
+    """Market expectation from forecast vs previous, in USD terms: +1 stronger, -1 weaker, 0 flat/unknown."""
+    f, p = num(ev["forecast"]), num(ev["previous"])
+    if f is None or p is None or f == p:
+        return 0
+    s = 1 if f > p else -1
+    if any(k in ev["title"].lower() for k in INVERSE):
+        s = -s
+    return s
+
+
+def release_events(words=(), now=None):
+    return next_release(_load(), now, words)
