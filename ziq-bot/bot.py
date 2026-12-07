@@ -161,6 +161,13 @@ def run_command(cmd, chat, msg_id, text=""):
         send_text(chat, "Maaf, data harga gold tak dapat diambil sekarang. Cuba lagi dalam beberapa minit. 🙏", msg_id)
         return
     if cmd == "prediction":
+        if events:
+            up, dn, sup_z, res_z = replies.scenario_levels(s)
+            png = chart.render_scenario(s["bars"]["h1"], sup_z, res_z, up, dn, replies.prediction_title(events),
+                                        f"Harga {s['price']:.2f} • H1 • senario news (naked chart)", n=70)
+            tg("sendPhoto", {"chat_id": chat, "caption": "🔮 ZIQFX | NEWS PREDICTION — " + replies.prediction_title(events),
+                             "reply_parameters": json.dumps({"message_id": msg_id, "allow_sending_without_reply": True})},
+               files={"photo": ("prediction.png", png)})
         send_text(chat, replies.prediction_text(s, events), msg_id)
     elif cmd == "direction":
         send_text(chat, replies.direction_text(s), msg_id)

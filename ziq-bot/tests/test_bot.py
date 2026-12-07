@@ -147,3 +147,17 @@ def test_fxmacrodata_rows():
     up = news.upcoming(rows, now)
     assert [r["title"] for r in up] == ["Inflation (CPI)"] and up[0]["dt"].hour == 21
     assert news.next_release(rows, now, ["cpi"])[0]["forecast"] == "—"
+
+
+def test_scenario_chart_renders():
+    import chart
+    import replies
+    z = lambda lo, hi: {"lo": lo, "hi": hi, "touches": 1}
+    st = {"atr": 20}
+    s = {"price": 3800, "states": {"h1": st}, "h1_res": [z(3836, 3842)], "h1_sup": [z(3774, 3781)],
+         "zones": {"h4": ([z(3755, 3760)], [z(3859, 3873)])}, "d1_res": [z(3969, 3983)], "d1_sup": [z(3726, 3738)]}
+    up, dn, sup_z, res_z = replies.scenario_levels(s)
+    assert up[0] == 3836 and dn[0] == 3781 and len(sup_z) == 2 and len(res_z) == 2
+    bars = [{"t": f"2026-12-04 {h:02d}:00", "o": 3790, "h": 3805, "l": 3785, "c": 3800} for h in range(20)]
+    png = chart.render_scenario(bars, sup_z, res_z, up, dn, "CPI • Khamis 10/12", "test")
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"

@@ -125,17 +125,41 @@ def mapping_caption(s, tfs=None):
     return "\n".join(lines)
 
 
+def scenario_levels(s):
+    """Targets for the weak-data (up) and strong-data (down) paths, plus the zones to draw."""
+    gap = 0.5 * s["states"]["h1"]["atr"]
+    res = s["h1_res"] + s["zones"]["h4"][1] + s["d1_res"]
+    sup = s["h1_sup"] + s["zones"]["h4"][0] + s["d1_sup"]
+    up = spaced(sorted(x["lo"] for x in res if x["lo"] > s["price"] + gap), gap)
+    dn = spaced(sorted((x["hi"] for x in sup if x["hi"] < s["price"] - gap), reverse=True), gap)
+
+    def nearest(zs, key, n=2):
+        out = []
+        for z in sorted(zs, key=key):
+            if all(abs(z["lo"] - o["lo"]) >= gap for o in out):
+                out.append(z)
+        return out[:n]
+
+    res_z = nearest(res, lambda z: z["lo"])
+    sup_z = nearest(sup, lambda z: -z["hi"])
+    return up, dn, sup_z, res_z
+
+
+def prediction_title(events):
+    from news import fmt_time
+    names = ", ".join(e["title"] for e in events)
+    if len(names) > 38:
+        names = names[:36] + "…"
+    return f"{names} • {fmt_time(events[0]['dt'])}"
+
+
 def prediction_text(s, events):
     """Rule-based news scenarios with live zones. `events`: one release time from news.next_release()."""
     from news import expectation, fmt_time
     if not events:
         return ("🔮 ZIQFX | NEWS PREDICTION\n\nTiada news high impact USD yang akan datang dalam kalendar minggu ini. ✅\n\n"
                 + DISCLAIMER)
-    gap = 0.5 * s["states"]["h1"]["atr"]
-    res = s["h1_res"] + s["zones"]["h4"][1] + s["d1_res"]
-    sup = s["h1_sup"] + s["zones"]["h4"][0] + s["d1_sup"]
-    up = spaced(sorted(x["lo"] for x in res if x["lo"] > s["price"] + gap), gap)
-    dn = spaced(sorted((x["hi"] for x in sup if x["hi"] < s["price"] - gap), reverse=True), gap)
+    up, dn, _, _ = scenario_levels(s)
     lines = ["🔮 ZIQFX | NEWS PREDICTION", f"📰 {', '.join(e['title'] for e in events)}",
              f"⏰ {fmt_time(events[0]['dt'])} waktu Malaysia", "", "📊 Forecast vs Previous:"]
     score = 0
