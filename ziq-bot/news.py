@@ -12,13 +12,43 @@ _cache = {"t": 0, "rows": None}
 _lock = threading.Lock()
 
 
+FXM = "https://api.fxmacrodata.com/v1/calendar/usd?limit=100"
+TIER_IMPACT = {1: "High", 2: "Medium", 3: "Low"}
+
+
+def _get_json(url, timeout=15):
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0 (ZIQFX calendar bot)"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode())
+
+
+def _from_fxmacrodata(payload):
+    """FXMacroData release calendar -> rows shaped like the weekly feed (no forecast/previous)."""
+    rows = []
+    for e in payload.get("data", []):
+        if e.get("event_type") == "treasury_auction" or not e.get("announcement_datetime_utc"):
+            continue
+        rows.append({"title": e.get("name") or e.get("release", "?"), "country": "USD",
+                     "date": e["announcement_datetime_utc"],
+                     "impact": TIER_IMPACT.get(e.get("market_tier"), "Low"),
+                     "forecast": "", "previous": "", "source": "fxmacrodata"})
+    return rows
+
+
 def _load():
+    """Calendar rows: the weekly feed (has forecast/previous), else FXMacroData (times + tier only)."""
     with _lock:
         if _cache["rows"] is not None and time.time() - _cache["t"] < 1800:
             return _cache["rows"]
-    req = urllib.request.Request(FEED, headers={"User-Agent": "Mozilla/5.0 (calendar bot)"})
-    with urllib.request.urlopen(req, timeout=20) as r:
-        rows = json.loads(r.read().decode())
+    rows = None
+    try:
+        rows = _get_json(FEED, timeout=10)
+        if not isinstance(rows, list) or not rows:
+            rows = None
+    except Exception:
+        rows = None
+    if rows is None:
+        rows = _from_fxmacrodata(_get_json(FXM, timeout=20))
     with _lock:
         _cache.update(t=time.time(), rows=rows)
     return rows
@@ -36,7 +66,7 @@ def upcoming(rows, now=None, limit=8):
         except (KeyError, ValueError):
             continue
         if dt >= now - timedelta(hours=1):
-            out.append({"dt": dt, "title": r.get("title", "?"),
+            out.append({"dt": dt, "title": r.get("title", "?"), "source": r.get("source", "ff"),
                         "forecast": r.get("forecast") or "—", "previous": r.get("previous") or "—"})
     out.sort(key=lambda x: x["dt"])
     return out[:limit]
@@ -57,11 +87,14 @@ def news_text(now=None):
     except Exception:
         return ("📰 ZIQFX | USD HIGH IMPACT NEWS\n\n"
                 "Maaf, kalendar ekonomi tak dapat diambil sekarang. Cuba lagi sebentar.")
-    lines = ["📰 ZIQFX | USD HIGH IMPACT NEWS (minggu ini)", "⏰ Waktu Malaysia", ""]
+    lines = ["📰 ZIQFX | USD HIGH IMPACT NEWS (akan datang)", "⏰ Waktu Malaysia", ""]
     if not rows:
         lines.append("Tiada news high impact USD lagi untuk minggu ini. ✅")
     for r in rows:
-        lines.append(f"🔴 {fmt_time(r['dt'])}\n   {r['title']} — Forecast {r['forecast']} | Previous {r['previous']}")
+        fp = "" if r["source"] == "fxmacrodata" else f" — Forecast {r['forecast']} | Previous {r['previous']}"
+        lines.append(f"🔴 {fmt_time(r['dt'])}\n   {r['title']}{fp}")
+    if rows and all(r["source"] == "fxmacrodata" for r in rows):
+        lines += ["", "ℹ️ Sumber: kalendar rasmi (FXMacroData) — forecast/previous belum tersedia."]
     lines += ["", "⚠️ Elak entry 15 minit sebelum dan selepas news. Spread dan slippage boleh melebar."]
     return "\n".join(lines)
 
@@ -69,9 +102,10 @@ def news_text(now=None):
 # ---------------------------------------------------------------- /prediction
 
 ALIASES = {
-    "nfp": ("non-farm", "nonfarm"), "payroll": ("non-farm", "nonfarm"),
-    "cpi": ("cpi",), "inflasi": ("cpi",), "ppi": ("ppi",), "pce": ("pce",),
+    "nfp": ("non-farm", "nonfarm payroll", "payroll"), "payroll": ("non-farm", "payroll"),
+    "cpi": ("cpi", "inflation"), "inflasi": ("cpi", "inflation"), "ppi": ("ppi",), "pce": ("pce",),
     "fomc": ("fomc", "federal funds"), "fed": ("fomc", "federal funds", "powell"),
+    "rate": ("fomc", "federal funds"), "kadar": ("fomc", "federal funds"),
     "gdp": ("gdp",), "retail": ("retail",), "jolts": ("jolts", "job openings"),
     "claims": ("claims",), "unemployment": ("unemployment",), "ism": ("ism",),
 }

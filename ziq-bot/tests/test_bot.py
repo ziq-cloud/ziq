@@ -133,3 +133,17 @@ def test_prediction_text():
     assert "CPI m/m" in txt and "3836" in txt and "3781" in txt and "Bukan nasihat" in txt
     assert "lebih lemah" in txt
     assert "Tiada news" in replies.prediction_text(s, [])
+
+
+def test_fxmacrodata_rows():
+    payload = {"data": [
+        {"name": "Inflation (CPI)", "announcement_datetime_utc": "2026-12-10T13:30:00+00:00", "market_tier": 1},
+        {"name": "Trade Balance", "announcement_datetime_utc": "2026-12-08T13:30:00+00:00", "market_tier": 2},
+        {"event_type": "treasury_auction", "announcement_datetime_utc": "2026-12-08T18:00:00+00:00"},
+    ]}
+    rows = news._from_fxmacrodata(payload)
+    assert len(rows) == 2
+    now = datetime(2026, 12, 7, 8, 0, tzinfo=market.MYT)
+    up = news.upcoming(rows, now)
+    assert [r["title"] for r in up] == ["Inflation (CPI)"] and up[0]["dt"].hour == 21
+    assert news.next_release(rows, now, ["cpi"])[0]["forecast"] == "—"
