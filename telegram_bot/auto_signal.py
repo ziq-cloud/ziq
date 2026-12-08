@@ -2,8 +2,8 @@
 
 Scan multi-timeframe: M5, M15, H1, H4. Setiap TF entry ikut bias 2 TF lebih besar:
   M5 -> M15 + H1 | M15 -> H1 + H4 | H1 -> H4 + D1 | H4 -> D1 + W1
-Strategi: TRENDLINE, SR (support & resistance), DOJI, RBR (rally base rally),
-DBD (drop base drop), PULLBACK (EMA), BREAKOUT. Bila trend TF kecil (M5/M15) lawan TF besar,
+Strategi: TRENDLINE, SR (support & resistance), RBS/SBR (level flip), DOJI, RBR/DBR (demand),
+DBD/RBD (supply), PULLBACK (EMA), BREAKOUT. Bila trend TF kecil (M5/M15) lawan TF besar,
 setup jadi SCALPING ikut TF kecil (TP 1R/1.5R/2R, tempoh pendek). Strategi aktif setiap TF: DEFAULT_PLAN / SIGNAL_PLAN.
 Semua strategi wajib sehala dengan trend TF bias, candle confirmation kuat (>= 0.6 ATR,
 kecuali retest zon), M5/M15 dalam sesi London/NY, dan 2 confluence (trend TF paling besar +
@@ -212,22 +212,30 @@ STRATEGIES = {
     "DBD": "DROP BASE DROP",
     "PULLBACK": "TREND PULLBACK EMA",
     "BREAKOUT": "BREAKOUT",
+    "DBR": "DROP BASE RALLY (DEMAND)",
+    "RBD": "RALLY BASE DROP (SUPPLY)",
+    "RBS": "RESISTANCE JADI SUPPORT (RBS/SBR)",
 }
+# Strategi zon supply/demand -> arah signal
+ZONE_KINDS = {"RBR": "BUY", "DBR": "BUY", "DBD": "SELL", "RBD": "SELL"}
+FLIP_LOOKBACK = 30  # candle: breakout level untuk RBS/SBR mesti dalam tempoh ini
 SCALP_TFS = {"M5", "M15"}  # TF kecil yang boleh jadi scalping bila lawan trend TF besar
 SCALP_R = (1.0, 1.5, 2.0)  # TP1/TP2/TP3 scalping (dalam R)
 NORMAL_R = (1.0, 2.0, 3.0)
 SCALP_EXPIRE_H = {"M5": 4, "M15": 8}
 SCALPING = os.environ.get("SIGNAL_SCALPING", "1") != "0"
 # Strategi yang boleh jadi scalping lawan trend (backtest: breakout/SR/trendline rugi bila lawan trend)
-SCALP_STRATEGIES = set(os.environ.get("SIGNAL_SCALP_STRATEGIES", "PULLBACK,RBR,DBD").upper().split(","))
+SCALP_STRATEGIES = set(os.environ.get("SIGNAL_SCALP_STRATEGIES", "PULLBACK,RBR,DBD,DBR,RBD").upper().split(","))
 # Strategi aktif setiap TF (ikut backtest XAUUSD: kombinasi yang jelas rugi dimatikan).
 # Tukar dengan env SIGNAL_PLAN, cth "M5=PULLBACK,DOJI;H1=SR,TRENDLINE", atau
 # SIGNAL_STRATEGIES untuk guna senarai yang sama di semua TF.
 DEFAULT_PLAN = {
     "M5": "PULLBACK,RBR,DBD",
     "M15": "PULLBACK,RBR,DBD",
-    "H1": "SR,TRENDLINE,DOJI,RBR,DBD,PULLBACK,BREAKOUT",
-    "H4": "SR,TRENDLINE,DOJI,RBR,DBD,PULLBACK,BREAKOUT",
+    # H1: RBS paling baik dalam backtest (Mei-Dis 2026: 41 signal, win 46%, +0.37R lepas spread);
+    # PULLBACK H1 rugi (-0.22R) jadi dibuang.
+    "H1": "TRENDLINE,RBS,DOJI,BREAKOUT,SR,RBR,DBD,DBR,RBD",
+    "H4": "TRENDLINE,RBS,DOJI,BREAKOUT,SR,RBR,DBD,DBR,RBD,PULLBACK",
 }
 
 
@@ -284,7 +292,7 @@ def pivots(candles: list[Candle], n: int = PIVOT_N) -> tuple[list[int], list[int
 
 
 def base_zones(candles: list[Candle], atrs: list[float | None]) -> list[dict]:
-    """Zon RBR (demand) dan DBD (supply).
+    """Zon RBR/DBR (demand) dan DBD/RBD (supply).
 
     leg-in: candle badan >= 0.8 ATR; base: 1-4 candle badan <= 0.5 ATR (julat base <= 1.2 ATR);
     leg-out: candle badan >= 1.0 ATR yang tutup melepasi base, arah sama dengan leg-in.
@@ -308,12 +316,12 @@ def base_zones(candles: list[Candle], atrs: list[float | None]) -> list[dict]:
             hi, lo = max(x.h for x in base), min(x.l for x in base)
             if hi - lo > 1.2 * a or abs(lb) < 0.8 * a:
                 continue
-            if ob > 0 and lb > 0 and out.c > hi:
-                zones.append({"kind": "RBR", "side": "BUY", "k": k, "distal": lo,
+            if ob > 0 and out.c > hi:  # leg-out naik: demand (RBR continuation / DBR reversal)
+                zones.append({"kind": "RBR" if lb > 0 else "DBR", "side": "BUY", "k": k, "distal": lo,
                               "proximal": max(max(x.o, x.c) for x in base)})
                 break
-            if ob < 0 and lb < 0 and out.c < lo:
-                zones.append({"kind": "DBD", "side": "SELL", "k": k, "distal": hi,
+            if ob < 0 and out.c < lo:  # leg-out turun: supply (DBD continuation / RBD reversal)
+                zones.append({"kind": "DBD" if lb < 0 else "RBD", "side": "SELL", "k": k, "distal": hi,
                               "proximal": min(min(x.o, x.c) for x in base)})
                 break
     return zones
@@ -339,7 +347,7 @@ class Detector:
         self.trend_label = f"Trend {TF_NAMES[cfg.trend]} sehala"
         self.higher_label = f"Trend {TF_NAMES[cfg.higher]} sehala"
         self.ph, self.pl = pivots(candles)
-        self.zones = base_zones(candles, self.atr) if {"RBR", "DBD"} & set(strategies) else []
+        self.zones = base_zones(candles, self.atr) if set(ZONE_KINDS) & set(strategies) else []
 
     # ---------------- bantuan
 
@@ -482,9 +490,35 @@ class Detector:
             return c.l <= prox and c.c > c.o and c.c > (prox + dist) / 2 and c.l > dist - 0.1 * a
         return c.h >= prox and c.c < c.o and c.c < (prox + dist) / 2 and c.h < dist + 0.1 * a
 
-    def _zone(self, i, side):
+    def _flip(self, i, side):
+        """RBS (resistance jadi support) / SBR: level dipecahkan, kemudian retest + reject."""
+        c, a = self.c[i], self.atr[i]
+        pat = _pattern(self.c[i - 1], c, side)
+        if not pat:
+            return None
+        for lvl, n in sorted(self.levels(i, side), key=lambda x: -x[1]):
+            if side == "BUY" and not (c.l <= lvl + 0.15 * a and c.c > lvl):
+                continue
+            if side == "SELL" and not (c.h >= lvl - 0.15 * a and c.c < lvl):
+                continue
+            for j in range(i - 2, max(1, i - FLIP_LOOKBACK) - 1, -1):
+                p, b = self.c[j - 1], self.c[j]
+                broke = (p.c <= lvl < b.c) if side == "BUY" else (b.c < lvl <= p.c)
+                if not broke:
+                    continue
+                held = all((x.c > lvl) if side == "BUY" else (x.c < lvl) for x in self.c[j + 1 : i])
+                if held:
+                    sl = min(c.l, lvl) - 0.3 * a if side == "BUY" else max(c.h, lvl) + 0.3 * a
+                    word = "Resistance jadi Support" if side == "BUY" else "Support jadi Resistance"
+                    return pat, [f"{word} (disentuh {n}x)", "Retest level selepas breakout", pat], sl, {"level": lvl}
+                break
+        return None
+
+    def _zone(self, i, side, kind=None):
         c, a = self.c[i], self.atr[i]
         for z in reversed(self.zones):
+            if kind and z["kind"] != kind:
+                continue
             if z["side"] != side or not (i - ZONE_MAX_AGE <= z["k"] <= i - 3):
                 continue
             prox, dist = z["proximal"], z["distal"]
@@ -576,13 +610,15 @@ class Detector:
         if scalp and not (SCALPING and self.tf in SCALP_TFS):
             return []
         side = local if scalp else bias
-        funcs = {"TRENDLINE": self._tl, "SR": self._sr, "DOJI": self._doji, "RBR": self._zone,
-                 "DBD": self._zone, "PULLBACK": self._pullback, "BREAKOUT": self._breakout}
+        funcs = {"TRENDLINE": self._tl, "SR": self._sr, "DOJI": self._doji, "RBS": self._flip,
+                 "PULLBACK": self._pullback, "BREAKOUT": self._breakout}
+        for kind in ZONE_KINDS:
+            funcs[kind] = lambda i, s, k=kind: self._zone(i, s, k)
         out = []
         for name in self.strategies:
-            if name == "RBR" and side != "BUY" or name == "DBD" and side != "SELL":
+            if name in ZONE_KINDS and ZONE_KINDS[name] != side:
                 continue
-            if not strong and name not in ("RBR", "DBD"):
+            if not strong and name not in ZONE_KINDS:
                 continue
             if scalp and name not in SCALP_STRATEGIES:
                 continue

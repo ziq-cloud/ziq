@@ -79,6 +79,9 @@ Semua strategi: wajib sehala dengan trend TF bias (close > EMA50 > EMA200 untuk 
 | `DBD` | Drop Base Drop | Zon supply (drop, base, drop); retest + candle reject, SELL sahaja | Atas base + 0.3 ATR |
 | `PULLBACK` | Trend pullback EMA | Pullback ke EMA20 + engulfing/pin bar + break high 3 candle | Bawah swing pullback |
 | `BREAKOUT` | Breakout | Candle kuat (badan ≥ 60%) tutup pecah level S/R atau high range 20 candle (range ≤ 4 ATR), tak lebih 1 ATR dari level | Bawah candle breakout − 0.3 ATR |
+| `RBS` | Resistance jadi Support (SBR untuk SELL) | Level S/R dipecahkan dalam 30 candle, close kekal di seberang, kemudian retest level + engulfing/pin bar | Bawah level − 0.3 ATR |
+| `DBR` | Drop Base Rally (demand reversal) | Zon demand (drop, base, rally); retest + candle reject, BUY sahaja | Bawah base − 0.3 ATR |
+| `RBD` | Rally Base Drop (supply reversal) | Zon supply (rally, base, drop); retest + candle reject, SELL sahaja | Atas base + 0.3 ATR |
 
 TP1/TP2/TP3 = 1R/2R/3R.
 
@@ -90,6 +93,9 @@ Bila **TF kecil (M5/M15) lawan trend TF besar** (cth H1 BUY tapi M5 SELL), setup
 - Dijejak 4 jam (M5) / 8 jam (M15) sahaja
 - Hanya strategi PULLBACK, RBR, DBD (backtest: breakout/SR/trendline lawan trend rugi)
 - Matikan dengan Variable `SIGNAL_SCALPING=0`
+
+### Strategi baru (9 Dis 2026): RBS/SBR, DBR, RBD
+Backtest H1 Mei–Dis 2026 selepas spread $0.30: RBS 41 signal, win 46%, +0.37R/signal (terbaik); PULLBACK H1 21 signal, −0.22R (dibuang dari H1). H1+H4 keseluruhan: 194 → 217 signal, purata +0.10R → +0.18R (sebelum spread). M5: semua strategi selain PULLBACK/RBR/DBD rugi, jadi M5 tak diubah.
 
 ### Setting lebih kerap (default workflow sejak 8 Dis 2026)
 Supaya kebanyakan hari ada signal, workflow guna: M15 semua strategi (`SIGNAL_PLAN`), candle confirmation ≥ 0.4 ATR (`SIGNAL_STRONG_CANDLE_ATR`), 1 confluence (`SIGNAL_MIN_CONFLUENCES=1`).
