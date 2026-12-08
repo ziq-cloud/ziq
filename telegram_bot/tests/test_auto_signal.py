@@ -94,7 +94,7 @@ def test_format_message_channel_style():
     assert "TP4: OPEN" in msg and "Lot (risk $100): 0.10" in msg
     assert "TP1: +100 PIPS (2010.00)" in msg and "TP3: +300 PIPS (2030.00)" in msg
     assert "STOP LOSS: -100 PIPS (1990.00)" in msg
-    assert "AI Score: 75/100 (6/8 confirmation)" in msg
+    assert "✅ Setup Confirmation: 6/8 lulus" in msg and "AI Score" not in msg
     assert "setup &lt;kuat&gt;" in msg  # ulasan AI di-escape untuk HTML
     assert A.visible_len(msg) <= A.CAPTION_LIMIT
 

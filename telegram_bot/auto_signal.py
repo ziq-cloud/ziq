@@ -791,10 +791,6 @@ def signal_myt(s: Signal) -> dt.datetime:
     return dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=TIMEFRAMES[s.tf].minutes, hours=8)
 
 
-def ai_score(s: Signal) -> int:
-    return round(passed(s) / s.total * 100)
-
-
 def passed(s: Signal) -> int:
     return len(s.core) + len(s.confluences)
 
@@ -833,7 +829,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         f"💼 Lot (risk ${RISK_USD:g}): {lot_size(s.symbol, rp):.2f}",
         "",
         "🤖 <b>AI ANALYTICS</b>",
-        f"🎯 AI Score: {ai_score(s)}/100 ({passed(s)}/{s.total} confirmation)",
+        f"✅ Setup Confirmation: {passed(s)}/{s.total} lulus",
         f"🔥 Strategy: {STRATEGIES.get(s.strategy, s.strategy)} ({s.tf})"
         + (" | ⚡ SCALPING" if scalp else ""),
         f"🕯 Pattern: {e(s.pattern)}",

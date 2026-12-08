@@ -98,7 +98,8 @@ SR, TRENDLINE, DOJI dan BREAKOUT dimatikan pada M5/M15 sebab rugi atau kosong da
 🥈 TP2: +418 PIPS (3666.53)
 🥉 TP3: +627 PIPS (3645.64)
 🛑 STOP LOSS: -209 PIPS (3729.19)
-🤖 AI ANALYTICS  (AI Score = peratus confirmation yang lulus, 8 semuanya)
+🤖 AI ANALYTICS
+✅ Setup Confirmation: 7/7 lulus  (bilangan syarat setup yang lulus; bukan peluang menang)
 💡 AI TRADE REMINDER / ⚠️ RISK DISCLAIMER
 ```
 TP1/TP2/TP3 = 1R/2R/3R, **TP4 = OPEN** (lepas TP3, SL dianjak ke TP2 dan baki dibiar lari). Entry Zone = 30 pips (±15 dari harga). Nombor signal dikira semula setiap bulan.
