@@ -521,3 +521,38 @@ def test_demo_signal_is_labelled_and_untracked(monkeypatch, tmp_path):
     text = ps.call_args.args[3]
     assert text.startswith("🧪") and "JANGAN ENTRY" in text and "#DEMO" in text and "KE-0" not in text
     assert not state_file.exists()
+
+
+def test_base_zones_reversal_dbr_and_rbd():
+    a = [2.0] * 12
+    c = lambda i, o, h, l, cl: A.Candle(T0 + dt.timedelta(minutes=15 * i), o, h, l, cl)  # noqa: E731,E741
+    # drop (leg-in turun) -> base -> rally (leg-out naik) = DBR (demand reversal)
+    cs = [c(i, 100, 100.5, 99.5, 100) for i in range(6)]
+    cs += [c(6, 100, 100.1, 97.8, 98), c(7, 98, 98.4, 97.4, 97.9), c(8, 97.9, 100.5, 97.8, 100.2)]
+    z = A.base_zones(cs, a)
+    assert z and z[0]["kind"] == "DBR" and z[0]["side"] == "BUY" and z[0]["distal"] == 97.4
+    # rally -> base -> drop = RBD (supply reversal)
+    cs2 = [c(i, 100, 100.5, 99.5, 100) for i in range(6)]
+    cs2 += [c(6, 100, 102.2, 99.9, 102), c(7, 102, 102.6, 101.6, 102.1), c(8, 102.1, 102.2, 99.4, 99.6)]
+    z2 = A.base_zones(cs2, a)
+    assert z2 and z2[0]["kind"] == "RBD" and z2[0]["side"] == "SELL" and z2[0]["distal"] == 102.6
+
+
+def test_rbs_flip_retest():
+    # resistance ~105 disentuh 2x, pecah ke atas, kemudian retest dari atas + bullish engulfing
+    c = lambda i, o, h, l, cl: A.Candle(T0 + dt.timedelta(minutes=15 * i), o, h, l, cl)  # noqa: E731,E741
+    cs = [c(i, 100, 101, 99, 100) for i in range(40)]
+    d = A.Detector.__new__(A.Detector)
+    d.c = cs + [c(40, 104, 104.5, 103.5, 104), c(41, 104, 106.5, 103.9, 106.2),
+                c(42, 106.2, 106.8, 105.6, 106.4), c(43, 106.4, 106.5, 105.3, 105.4),
+                c(44, 105.3, 106.9, 104.9, 106.7)]
+    d.atr = [2.0] * len(d.c)
+    d.levels = lambda i, side: [(105.0, 2)]
+    res = d._flip(44, "BUY")
+    assert res and "Resistance jadi Support" in res[1][0] and res[2] < 105.0
+    assert d._flip(44, "SELL") is None
+    # tiada breakout sebelum ini -> bukan RBS
+    d.c[41] = c(41, 104, 104.8, 103.9, 104.5)
+    d.c[42] = c(42, 104.5, 104.8, 104.0, 104.6)
+    d.c[43] = c(43, 104.6, 104.9, 104.2, 104.3)
+    assert d._flip(44, "BUY") is None
