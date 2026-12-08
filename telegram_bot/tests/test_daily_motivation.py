@@ -67,3 +67,24 @@ def test_missing_telegram_env_exits_2(monkeypatch, capsys):
         monkeypatch.delenv(k, raising=False)
     assert dm.main([]) == 2
     assert "TELEGRAM_BOT_TOKEN" in capsys.readouterr().err
+
+
+def test_normalize_chat_id_accepts_links():
+    assert dm.normalize_chat_id("https://t.me/ziqfx") == "@ziqfx"
+    assert dm.normalize_chat_id("http://t.me/ziqfx/") == "@ziqfx"
+    assert dm.normalize_chat_id("t.me/ziqfx") == "@ziqfx"
+    assert dm.normalize_chat_id("https://telegram.me/ziqfx") == "@ziqfx"
+    assert dm.normalize_chat_id("ziqfx") == "@ziqfx"
+    assert dm.normalize_chat_id("@ziqfx") == "@ziqfx"
+    assert dm.normalize_chat_id("-1001234567890") == "-1001234567890"
+    assert dm.normalize_chat_id("") == ""
+
+
+def test_main_sends_link_as_username(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "https://t.me/ziqfx")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    sent = {}
+    with mock.patch.object(dm, "send_telegram", lambda t, c, text: sent.update(chat=c)):
+        assert dm.main([]) == 0
+    assert sent["chat"] == "@ziqfx"

@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import os
+import re
 import sys
 
 from daily_education import MODEL, MYT, TELEGRAM_LIMIT, send_telegram
@@ -145,6 +146,19 @@ def pick_fallback(day: dt.date) -> str:
     return FALLBACK_QUOTES[day.toordinal() % len(FALLBACK_QUOTES)]
 
 
+def normalize_chat_id(value: str) -> str:
+    """Terima @username, username, link t.me/... atau ID nombor; pulangkan format Telegram."""
+    value = value.strip()
+    if not value or value.lstrip("-").isdigit() or value.startswith("@"):
+        return value
+    m = re.match(
+        r"^(?:https?://)?(?:www\.)?(?:t|telegram)\.me/([A-Za-z0-9_]+)/?$", value
+    )
+    if m:
+        return "@" + m.group(1)
+    return "@" + value
+
+
 def format_date(day: dt.date) -> str:
     return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
@@ -208,7 +222,9 @@ def main(argv: list[str] | None = None) -> int:
     env = {k: os.environ.get(k, "").strip() for k in (
         "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID",
     )}  # fmt: skip
-    chat_id = env["TELEGRAM_MOTIVATION_CHAT_ID"] or env["TELEGRAM_CHAT_ID"]
+    chat_id = normalize_chat_id(
+        env["TELEGRAM_MOTIVATION_CHAT_ID"] or env["TELEGRAM_CHAT_ID"]
+    )
 
     if not args.dry_run:
         missing = [
