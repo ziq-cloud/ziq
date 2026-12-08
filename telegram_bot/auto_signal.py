@@ -791,10 +791,6 @@ def signal_myt(s: Signal) -> dt.datetime:
     return dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=TIMEFRAMES[s.tf].minutes, hours=8)
 
 
-def ai_score(s: Signal) -> int:
-    return round(passed(s) / s.total * 100)
-
-
 def passed(s: Signal) -> int:
     return len(s.core) + len(s.confluences)
 
@@ -833,7 +829,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         f"💼 Lot (risk ${RISK_USD:g}): {lot_size(s.symbol, rp):.2f}",
         "",
         "🤖 <b>AI ANALYTICS</b>",
-        f"🎯 AI Score: {ai_score(s)}/100 ({passed(s)}/{s.total} confirmation)",
+        f"✅ Setup Confirmation: {passed(s)}/{s.total} lulus",
         f"🔥 Strategy: {STRATEGIES.get(s.strategy, s.strategy)} ({s.tf})"
         + (" | ⚡ SCALPING" if scalp else ""),
         f"🕯 Pattern: {e(s.pattern)}",
@@ -1219,6 +1215,50 @@ def test_telegram(token: str, chat_id: str) -> int:
     return 0
 
 
+DEMO_HEADER = "🧪 <b>DEMO SIGNAL — CONTOH SAHAJA, JANGAN ENTRY</b>\nSetup yang dah lepas, untuk tunjuk format signal.\n\n"
+
+
+def latest_past_signal(data: dict[str, list[Candle]], symbol: str, now: dt.datetime) -> tuple[Signal, list[Candle]] | None:
+    """Setup sebenar paling baru (mana-mana TF) dari data sedia ada, untuk demo."""
+    best = None
+    for tf, cfg in TIMEFRAMES.items():
+        if cfg.source not in data:
+            continue
+        candles = closed_only(tf_candles(data[cfg.source], SOURCE_MIN[cfg.source], tf), now, cfg.minutes)
+        sigs = scan(candles, symbol, tf)
+        if sigs and (best is None or candles[sigs[-1].index].t > best[1][best[0].index].t):
+            best = (sigs[-1], candles)
+    return best
+
+
+def demo_signal(symbol: str, chart_dir: Path, dry_run: bool = False) -> int:
+    now = dt.datetime.now(dt.timezone.utc)
+    try:
+        data = {src: closed_only(fetch_candles(symbol, src), now, SOURCE_MIN[src]) for src in ("5min", "1h")}
+    except Exception as exc:  # noqa: BLE001
+        print(f"Error data: {exc}", file=sys.stderr)
+        return 1
+    found = latest_past_signal(data, symbol, now)
+    if not found:
+        print("Error: tiada setup lepas untuk dijadikan demo", file=sys.stderr)
+        return 1
+    s, candles = found
+    s.trends = trend_map(data, now)
+    chart_dir.mkdir(parents=True, exist_ok=True)
+    chart = render_chart(candles, s, chart_dir / "demo.png")
+    text = DEMO_HEADER + format_message(s, "", 0).replace("SIGNAL KE-0 ", "SIGNAL DEMO ").replace("#AISIGNAL", "#AISIGNAL #DEMO")
+    if dry_run:
+        print(text, f"\n[chart: {chart}]")
+        return 0
+    try:
+        post_signal(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, text)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Error: Telegram gagal: {exc}", file=sys.stderr)
+        return 1
+    print("OK: demo signal dihantar ke group")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="cetak signal + simpan chart, tak hantar")
@@ -1227,6 +1267,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-file", default=os.environ.get("SIGNAL_STATE_FILE", "signal_state/state.json"))
     parser.add_argument("--chart-dir", default="signal_charts")
     parser.add_argument("--test-telegram", action="store_true", help="hantar 1 mesej test ke group, kemudian keluar")
+    parser.add_argument("--demo-signal", action="store_true",
+                        help="hantar 1 contoh signal (setup lepas, label DEMO) ke group; tak dijejak")
     args = parser.parse_args(argv)
     # Secret yang di-paste dengan Enter/space di hujung akan rosakkan URL Telegram
     for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_SIGNAL_CHAT_ID", "TWELVEDATA_API_KEY"):
@@ -1243,6 +1285,8 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             print(f"Error: env tiada: {', '.join(missing)}", file=sys.stderr)
             return 2
+    if args.demo_signal:
+        return demo_signal(args.symbols.split(",")[0].strip(), Path(args.chart_dir), args.dry_run)
     if args.test_telegram:
         return test_telegram(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_SIGNAL_CHAT_ID", ""))
 

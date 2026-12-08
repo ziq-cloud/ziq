@@ -94,7 +94,7 @@ def test_format_message_channel_style():
     assert "TP4: OPEN" in msg and "Lot (risk $100): 0.10" in msg
     assert "TP1: +100 PIPS (2010.00)" in msg and "TP3: +300 PIPS (2030.00)" in msg
     assert "STOP LOSS: -100 PIPS (1990.00)" in msg
-    assert "AI Score: 75/100 (6/8 confirmation)" in msg
+    assert "✅ Setup Confirmation: 6/8 lulus" in msg and "AI Score" not in msg
     assert "setup &lt;kuat&gt;" in msg  # ulasan AI di-escape untuk HTML
     assert A.visible_len(msg) <= A.CAPTION_LIMIT
 
@@ -504,3 +504,20 @@ def test_session_hours_switch(monkeypatch):
     assert A.session_hours() == (0, 24)
     monkeypatch.setenv("SIGNAL_SESSIONS", "london_ny")
     assert A.session_hours() == A.SESSION_UTC
+
+
+def test_demo_signal_is_labelled_and_untracked(monkeypatch, tmp_path):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    s = sig(atr=5.0, tp3=2030.0)
+    cs = [mk(i, 10, 11, 9, 10) for i in range(60)]
+    s.index = 50
+    state_file = tmp_path / "state.json"
+    with mock.patch.object(A, "fetch_candles", return_value=cs), \
+            mock.patch.object(A, "latest_past_signal", return_value=(s, cs)), \
+            mock.patch.object(A, "render_chart", return_value=tmp_path / "d.png"), \
+            mock.patch.object(A, "post_signal", return_value=1) as ps:
+        assert A.main(["--demo-signal", "--state-file", str(state_file), "--chart-dir", str(tmp_path)]) == 0
+    text = ps.call_args.args[3]
+    assert text.startswith("🧪") and "JANGAN ENTRY" in text and "#DEMO" in text and "KE-0" not in text
+    assert not state_file.exists()
