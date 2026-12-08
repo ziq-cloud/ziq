@@ -483,3 +483,10 @@ def test_secrets_with_trailing_newline_are_stripped(monkeypatch):
     with mock.patch.object(A, "send_message", return_value=1) as sm:
         assert A.main(["--test-telegram"]) == 0
     assert sm.call_args.args[:2] == ("t", "-100")
+
+
+def test_token_shape_does_not_leak_token():
+    good = "1234567890:" + "A" * 35
+    out = A.token_shape(good)
+    assert "nampak betul" in out and good not in out and "A" * 35 not in out
+    assert "SALAH" in A.token_shape("@mybot")

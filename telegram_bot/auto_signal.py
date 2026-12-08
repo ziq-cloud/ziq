@@ -1157,6 +1157,17 @@ def conflicts(state: dict, s: Signal) -> bool:
     return any(r["symbol"] == s.symbol and r["side"] != s.side for r in state.get("open", []))
 
 
+def token_shape(token: str) -> str:
+    """Terangkan bentuk token (tanpa dedahkan isinya) untuk bantu cari salah paste."""
+    import re
+
+    ok = bool(re.fullmatch(r"\d{8,12}:[A-Za-z0-9_-]{30,40}", token))
+    head, _, tail = token.partition(":")
+    return (f"Bentuk token: {len(token)} aksara, sebelum ':' {len(head)} aksara "
+            f"({'nombor' if head.isdigit() else 'BUKAN nombor'}), selepas ':' {len(tail)} aksara; "
+            f"format {'nampak betul' if ok else 'SALAH'}")
+
+
 def test_telegram(token: str, chat_id: str) -> int:
     """Hantar 1 mesej test supaya token + Chat ID boleh disahkan tanpa tunggu signal."""
     brand = os.environ.get("SIGNAL_BRAND") or "ZIQFX AI SIGNAL"
@@ -1165,6 +1176,7 @@ def test_telegram(token: str, chat_id: str) -> int:
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
         print(f"Error: Telegram tolak ({e.code}): {detail}", file=sys.stderr)
+        print(token_shape(token), file=sys.stderr)
         return 1
     except Exception as e:  # noqa: BLE001
         print(f"Error: Telegram gagal: {e}", file=sys.stderr)
