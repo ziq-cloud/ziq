@@ -1,0 +1,24 @@
+name: Telegram daily trader motivation
+
+on:
+  schedule:
+    - cron: "30 23 * * *" # 7:30 pagi waktu Malaysia (UTC+8), setiap hari
+  workflow_dispatch: {}
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "anthropic>=2.14,<3"
+      - run: python telegram_bot/daily_motivation.py
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          # Channel public: @username channel (bot mesti admin channel itu)
+          TELEGRAM_MOTIVATION_CHAT_ID: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID || secrets.TELEGRAM_MOTIVATION_CHAT_ID }}
