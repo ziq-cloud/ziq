@@ -75,6 +75,16 @@ Bila **TF kecil (M5/M15) lawan trend TF besar** (cth H1 BUY tapi M5 SELL), setup
 - Hanya strategi PULLBACK, RBR, DBD (backtest: breakout/SR/trendline lawan trend rugi)
 - Matikan dengan Variable `SIGNAL_SCALPING=0`
 
+### Setting lebih kerap (default workflow sejak 8 Dis 2026)
+Supaya kebanyakan hari ada signal, workflow guna: M15 semua strategi (`SIGNAL_PLAN`), candle confirmation ≥ 0.4 ATR (`SIGNAL_STRONG_CANDLE_ATR`), 1 confluence (`SIGNAL_MIN_CONFLUENCES=1`).
+
+| Setting | Hari ada signal (21 Nov–8 Dis) | Signal sehari | Win / purata (3 minggu) | H1+H4 Mei–Dis |
+|---|---|---|---|---|
+| Asal (ketat) | 6/15 | 1.1 | 12% / −0.66R | 147 signal, 36%, +0.04R |
+| Lebih kerap (default) | 11/15 | 3.7 | 33% / −0.08R | 194 signal, 38%, +0.10R |
+
+Kedua-dua setting rugi dalam 3 minggu terakhir; tiada setting yang diuji untung dan ada signal setiap hari. Untuk kembali ke setting asal, set Variables `SIGNAL_PLAN=M15=PULLBACK,RBR,DBD`, `SIGNAL_STRONG_CANDLE_ATR=0.6`, `SIGNAL_MIN_CONFLUENCES=2`.
+
 ### Strategi aktif setiap TF (ikut backtest)
 | TF | Strategi | Backtest XAUUSD (spread 0.50 ditolak) |
 |---|---|---|
