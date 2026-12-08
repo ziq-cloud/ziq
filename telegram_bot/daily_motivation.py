@@ -6,7 +6,9 @@ ANTHROPIC_API_KEY tiada, ayat diambil dari senarai simpanan (bergilir, tak berul
 Env:
   TELEGRAM_BOT_TOKEN           token dari @BotFather (wajib)
   TELEGRAM_CHAT_ID             ID group/channel (wajib, kecuali TELEGRAM_MOTIVATION_CHAT_ID diset)
-  TELEGRAM_MOTIVATION_CHAT_ID  pilihan: hantar ke group lain dari post education
+  TELEGRAM_MOTIVATION_CHAT_ID  pilihan: channel untuk post ini (@username, link t.me/..., atau ID);
+                               boleh lebih dari satu, dipisah koma atau baris baru
+  TELEGRAM_MOTIVATION_CHAT_ID_2  pilihan: channel kedua
   ANTHROPIC_API_KEY            pilihan: tanpanya guna senarai simpanan
 
 Guna --dry-run untuk lihat mesej tanpa hantar ke Telegram.
@@ -159,6 +161,17 @@ def normalize_chat_id(value: str) -> str:
     return "@" + value
 
 
+def parse_chat_ids(*values: str) -> list[str]:
+    """Pecahkan senarai channel (koma, ruang atau baris baru), normalkan, buang duplikat."""
+    ids: list[str] = []
+    for value in values:
+        for part in re.split(r"[,\s]+", value or ""):
+            chat_id = normalize_chat_id(part)
+            if chat_id and chat_id not in ids:
+                ids.append(chat_id)
+    return ids
+
+
 def format_date(day: dt.date) -> str:
     return f"{day.day} {MONTHS[day.month - 1]} {day.year}"
 
@@ -220,18 +233,18 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
     env = {k: os.environ.get(k, "").strip() for k in (
-        "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID",
+        "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID_2",
     )}  # fmt: skip
-    chat_id = normalize_chat_id(
-        env["TELEGRAM_MOTIVATION_CHAT_ID"] or env["TELEGRAM_CHAT_ID"]
-    )
+    chat_ids = parse_chat_ids(
+        env["TELEGRAM_MOTIVATION_CHAT_ID"], env["TELEGRAM_MOTIVATION_CHAT_ID_2"]
+    ) or parse_chat_ids(env["TELEGRAM_CHAT_ID"])
 
     if not args.dry_run:
         missing = [
             k
             for k, v in (
                 ("TELEGRAM_BOT_TOKEN", env["TELEGRAM_BOT_TOKEN"]),
-                ("TELEGRAM_CHAT_ID", chat_id),
+                ("TELEGRAM_CHAT_ID", chat_ids),
             )
             if not v
         ]
@@ -253,13 +266,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.dry_run:
         print(message)
         return 0
-    try:
-        send_telegram(env["TELEGRAM_BOT_TOKEN"], chat_id, message)
-    except Exception as exc:  # noqa: BLE001
-        print(f"Error: {exc}", file=sys.stderr)
-        return 1
-    print(f"Dihantar ({'Claude' if quote else 'simpanan'}): {pick_theme(day)}")
-    return 0
+    failed = 0
+    source = "Claude" if quote else "simpanan"
+    for chat_id in chat_ids:
+        try:
+            send_telegram(env["TELEGRAM_BOT_TOKEN"], chat_id, message)
+            print(f"Dihantar ke {chat_id} ({source}): {pick_theme(day)}")
+        except Exception as exc:  # noqa: BLE001
+            failed += 1
+            print(f"Error {chat_id}: {exc}", file=sys.stderr)
+    return 1 if failed else 0
 
 
 if __name__ == "__main__":

@@ -88,3 +88,48 @@ def test_main_sends_link_as_username(monkeypatch):
     with mock.patch.object(dm, "send_telegram", lambda t, c, text: sent.update(chat=c)):
         assert dm.main([]) == 0
     assert sent["chat"] == "@ziqfx"
+
+
+def test_parse_chat_ids_multiple_formats():
+    assert dm.parse_chat_ids("https://t.me/aaa, @bbb") == ["@aaa", "@bbb"]
+    assert dm.parse_chat_ids("t.me/aaa\nt.me/bbb") == ["@aaa", "@bbb"]
+    assert dm.parse_chat_ids("@aaa @bbb", "https://t.me/ccc") == [
+        "@aaa",
+        "@bbb",
+        "@ccc",
+    ]
+    assert dm.parse_chat_ids("@aaa", "t.me/aaa") == ["@aaa"]  # buang duplikat
+    assert dm.parse_chat_ids("", "") == []
+
+
+def _env_two_channels(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "-100private")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "https://t.me/aaa")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID_2", "https://t.me/bbb")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+
+
+def test_main_sends_same_message_to_both_channels(monkeypatch):
+    _env_two_channels(monkeypatch)
+    sent = []
+    with mock.patch.object(
+        dm, "send_telegram", lambda t, c, text: sent.append((c, text))
+    ):
+        assert dm.main([]) == 0
+    assert [c for c, _ in sent] == ["@aaa", "@bbb"]
+    assert sent[0][1] == sent[1][1]
+
+
+def test_main_still_sends_second_when_first_fails(monkeypatch):
+    _env_two_channels(monkeypatch)
+    sent = []
+
+    def fake_send(t, c, text):
+        if c == "@aaa":
+            raise RuntimeError("chat not found")
+        sent.append(c)
+
+    with mock.patch.object(dm, "send_telegram", fake_send):
+        assert dm.main([]) == 1
+    assert sent == ["@bbb"]
