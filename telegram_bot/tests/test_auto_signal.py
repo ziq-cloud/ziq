@@ -495,3 +495,12 @@ def test_token_shape_does_not_leak_token():
 def test_chat_id_shape():
     assert "nampak macam" in A.chat_id_shape("-1001234567890")
     assert "BUKAN" in A.chat_id_shape("@mygroup")
+
+
+def test_session_hours_switch(monkeypatch):
+    monkeypatch.delenv("SIGNAL_SESSIONS", raising=False)
+    assert A.session_hours() == A.SESSION_UTC
+    monkeypatch.setenv("SIGNAL_SESSIONS", "all")
+    assert A.session_hours() == (0, 24)
+    monkeypatch.setenv("SIGNAL_SESSIONS", "london_ny")
+    assert A.session_hours() == A.SESSION_UTC

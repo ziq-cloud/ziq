@@ -2,10 +2,13 @@ name: Telegram auto signal (group indicator)
 
 on:
   schedule:
-    # Setiap 5 minit (1 minit selepas candle M5 tutup), Isnin-Jumaat. M5/M15 hanya release dalam
-    # sesi London/NY; H1/H4 sepanjang hari. GitHub boleh lewat beberapa minit pada waktu sibuk.
-    # 2 request Twelve Data setiap run (~580 sehari, had percuma 800).
+    # Setiap 5 minit (1 minit selepas candle M5 tutup), dari market buka (Ahad 22:00 UTC =
+    # Isnin 6 pagi MYT) hingga tutup (Jumaat malam UTC = Sabtu pagi MYT). M5/M15 ikut
+    # SIGNAL_SESSIONS (all = sepanjang market buka); H1/H4 sepanjang hari.
+    # GitHub boleh lewat beberapa minit pada waktu sibuk. 2 request Twelve Data setiap run
+    # (~580 sehari, had percuma 800).
     - cron: "1-59/5 * * * 1-5"
+    - cron: "1-59/5 22-23 * * 0"
   workflow_dispatch:
     inputs:
       test:
@@ -45,6 +48,7 @@ jobs:
           SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
           SIGNAL_TIMEFRAMES: ${{ vars.SIGNAL_TIMEFRAMES || 'M5,M15,H1,H4' }}
           SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN }}
+          SIGNAL_SESSIONS: ${{ vars.SIGNAL_SESSIONS || 'all' }}
           SIGNAL_SCALPING: ${{ vars.SIGNAL_SCALPING || '1' }}
           SIGNAL_RISK_USD: ${{ vars.SIGNAL_RISK_USD || '100' }}
           SIGNAL_ZONE_PIPS: ${{ vars.SIGNAL_ZONE_PIPS || '30' }}
