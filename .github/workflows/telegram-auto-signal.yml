@@ -15,12 +15,16 @@ on:
         description: "Hantar 1 mesej test ke group sahaja (tak imbas signal)"
         type: boolean
         default: false
+      demo:
+        description: "Hantar 1 contoh signal (label DEMO) ke group sahaja"
+        type: boolean
+        default: false
 
 # GitHub hanya jalankan cron lebih kurang sekali sejam (bukan setiap 5 minit), jadi setiap run
 # imbas berulang setiap 5 minit selama SCAN_MINUTES. Run seterusnya menunggu (queue) supaya
 # hanya satu imbasan berjalan: Twelve Data kekal ~2 request / 5 minit (~580 sehari, had 800).
 concurrency:
-  group: auto-signal${{ inputs.test && '-test' || '' }}
+  group: auto-signal${{ (inputs.test || inputs.demo) && '-test' || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -45,6 +49,9 @@ jobs:
         run: |
           if [ "${{ inputs.test }}" = "true" ]; then
             exec python telegram_bot/auto_signal.py --test-telegram
+          fi
+          if [ "${{ inputs.demo }}" = "true" ]; then
+            exec python telegram_bot/auto_signal.py --demo-signal
           fi
           end=$((SECONDS + SCAN_MINUTES * 60)); failed=0
           while :; do
