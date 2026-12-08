@@ -35,6 +35,7 @@ import datetime as dt
 import json
 import os
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -1156,6 +1157,22 @@ def conflicts(state: dict, s: Signal) -> bool:
     return any(r["symbol"] == s.symbol and r["side"] != s.side for r in state.get("open", []))
 
 
+def test_telegram(token: str, chat_id: str) -> int:
+    """Hantar 1 mesej test supaya token + Chat ID boleh disahkan tanpa tunggu signal."""
+    brand = os.environ.get("SIGNAL_BRAND") or "ZIQFX AI SIGNAL"
+    try:
+        send_message(token, chat_id, f"✅ Test {brand}: bot berjaya hantar ke group ini.")
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode(errors="replace")
+        print(f"Error: Telegram tolak ({e.code}): {detail}", file=sys.stderr)
+        return 1
+    except Exception as e:  # noqa: BLE001
+        print(f"Error: Telegram gagal: {e}", file=sys.stderr)
+        return 1
+    print("OK: mesej test dihantar ke group")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--dry-run", action="store_true", help="cetak signal + simpan chart, tak hantar")
@@ -1163,6 +1180,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeframes", default=os.environ.get("SIGNAL_TIMEFRAMES", "M5,M15,H1,H4"))
     parser.add_argument("--state-file", default=os.environ.get("SIGNAL_STATE_FILE", "signal_state/state.json"))
     parser.add_argument("--chart-dir", default="signal_charts")
+    parser.add_argument("--test-telegram", action="store_true", help="hantar 1 mesej test ke group, kemudian keluar")
     args = parser.parse_args(argv)
 
     tfs = [x.strip().upper() for x in args.timeframes.split(",") if x.strip()]
@@ -1175,6 +1193,8 @@ def main(argv: list[str] | None = None) -> int:
         if missing:
             print(f"Error: env tiada: {', '.join(missing)}", file=sys.stderr)
             return 2
+    if args.test_telegram:
+        return test_telegram(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_SIGNAL_CHAT_ID", ""))
 
     state_path = Path(args.state_file)
     state = load_state(state_path)

@@ -6,7 +6,12 @@ on:
     # sesi London/NY; H1/H4 sepanjang hari. GitHub boleh lewat beberapa minit pada waktu sibuk.
     # 2 request Twelve Data setiap run (~580 sehari, had percuma 800).
     - cron: "1-59/5 * * * 1-5"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Hantar 1 mesej test ke group sahaja (tak imbas signal)"
+        type: boolean
+        default: false
 
 concurrency:
   group: auto-signal
@@ -30,7 +35,7 @@ jobs:
           path: signal_state
           key: signal-state-${{ github.run_id }}
           restore-keys: signal-state-
-      - run: python telegram_bot/auto_signal.py
+      - run: python telegram_bot/auto_signal.py ${{ inputs.test && '--test-telegram' || '' }}
         env:
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}

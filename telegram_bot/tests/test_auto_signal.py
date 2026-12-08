@@ -457,3 +457,21 @@ def test_tp4_runner_expiry_message():
     msg = A.format_update(rec, "EXPIRE", 2040.0)
     assert "TP4 DITUTUP +400 PIPS" in msg
     assert "TP4 OPEN" in A.format_update(rec, "TP3", 2030.0)
+
+
+def test_test_telegram_sends_one_message_and_skips_scan(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    with mock.patch.object(A, "send_message", return_value=1) as sm, \
+            mock.patch.object(A, "fetch_candles", side_effect=AssertionError("no scan")) as fs:
+        assert A.main(["--test-telegram"]) == 0
+    sm.assert_called_once()
+    assert sm.call_args.args[:2] == ("t", "-100")
+    fs.assert_not_called()
+
+
+def test_test_telegram_reports_failure(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    with mock.patch.object(A, "send_message", side_effect=RuntimeError("chat not found")):
+        assert A.main(["--test-telegram"]) == 1
