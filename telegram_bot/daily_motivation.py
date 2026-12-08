@@ -128,6 +128,14 @@ FALLBACK_QUOTES = [
     "Kau sudah sejauh ini. Teruskan, satu trade berdisiplin pada satu masa.",
     "Mulakan hari dengan doa dan niat yang baik, akhiri dengan muhasabah.",
     "Peluang tak pernah habis. Yang selalu habis ialah modal orang yang tak sabar.",
+    "Chart yang sama, trader yang berbeza. Yang bezakan untung dan rugi ialah disiplin.",
+    "Hari ini cukup satu trade yang betul. Tak perlu sepuluh.",
+    "Kalau plan kata tunggu, tunggu. Market tak pernah lari jauh dari orang yang sabar.",
+    "Akaun kecil yang dijaga lebih berharga dari akaun besar yang dipertaruhkan.",
+    "Sebelum tekan buy atau sell, tanya diri: ini setup, atau ini emosi?",
+    "Pagi ini mulakan dengan niat, akhiri dengan journal.",
+    "Gold bergerak laju, tapi trader yang menang bergerak dengan tenang.",
+    "Profit hari ini dari keputusan semalam. Belajar hari ini untuk profit esok.",
 ]
 
 SYSTEM_PROMPT = (

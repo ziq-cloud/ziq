@@ -24,7 +24,7 @@ def test_fallback_quote_differs_every_day_for_whole_pool():
 
 def test_pools_are_unique_and_big_enough():
     assert len(dm.THEMES) == len(set(dm.THEMES)) >= 30
-    assert len(dm.FALLBACK_QUOTES) == len(set(dm.FALLBACK_QUOTES)) >= 60
+    assert len(dm.FALLBACK_QUOTES) == len(set(dm.FALLBACK_QUOTES)) >= 70
 
 
 def test_build_message_has_header_and_fits_telegram():
