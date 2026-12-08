@@ -47,6 +47,11 @@ MODEL = "claude-opus-5-5"
 DISCLAIMER = "⚠️ Bukan nasihat kewangan. Guna risk management sendiri."
 CAPTION_LIMIT = 1024
 SESSION_UTC = (7, 20)
+
+
+def session_hours() -> tuple[int, int]:
+    """Jam UTC M5/M15 boleh keluar signal. SIGNAL_SESSIONS=all → sepanjang market buka."""
+    return (0, 24) if os.environ.get("SIGNAL_SESSIONS", "").strip().lower() == "all" else SESSION_UTC
 COOLDOWN_BARS = 8
 MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES", "2"))
 DAY, WEEK = 1440, 10080
@@ -559,7 +564,8 @@ class Detector:
         cur, a = c[i], self.atr[i]
         if not a or self.rsi[i] is None:
             return []
-        if self.cfg.session and not (SESSION_UTC[0] <= cur.t.hour < SESSION_UTC[1]):
+        start, end = session_hours()
+        if self.cfg.session and not (start <= cur.t.hour < end):
             return []
         strong = cur.h - cur.l >= STRONG_CANDLE_ATR * a  # candle confirmation mesti kuat (kecuali retest zon)
         bias = self.bias(i)

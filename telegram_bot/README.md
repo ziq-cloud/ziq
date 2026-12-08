@@ -42,8 +42,10 @@ python -m pytest telegram_bot/tests -q
 ## Multi-timeframe
 | TF entry | Bias trend (EMA50/200) | Confluence TF besar | Sesi | Jejak TP/SL |
 |---|---|---|---|---|
-| M5 | M15 | H1 | London/NY | 8 jam |
-| M15 | H1 | H4 | London/NY | 24 jam |
+| M5 | M15 | H1 | Sepanjang market buka* | 8 jam |
+| M15 | H1 | H4 | Sepanjang market buka* | 24 jam |
+
+\* Bot jalan dari market buka (Isnin ~6 pagi MYT) hingga tutup (Sabtu pagi MYT). Untuk hadkan M5/M15 ke sesi London/NY sahaja (15:00–04:00 MYT), set Variable `SIGNAL_SESSIONS=london_ny`. Backtest 20 Nov–8 Dis 2026 terlalu sedikit signal untuk tentukan mana lebih baik.
 | H1 | H4 | D1 | 24 jam | 3 hari |
 | H4 | D1 | W1 (EMA20) | 24 jam | 7 hari |
 
@@ -124,7 +126,7 @@ Urutan: TP1 (SL ke BE) → TP2 (SL ke TP1) → TP3 (SL ke TP2, TP4 open) → TP4
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_RISK_USD` (default 100), `SIGNAL_ZONE_PIPS` (default 30), `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah).
+4. (Pilihan) Tab **Variables**: `SIGNAL_RISK_USD` (default 100), `SIGNAL_ZONE_PIPS` (default 30), `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah), `SIGNAL_SESSIONS` (`all` default = M5/M15 sepanjang market buka; `london_ny` = sesi London/NY sahaja).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
 
 ## Backtest dulu
