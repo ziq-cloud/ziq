@@ -16,14 +16,17 @@ on:
         type: boolean
         default: false
 
+# GitHub hanya jalankan cron lebih kurang sekali sejam (bukan setiap 5 minit), jadi setiap run
+# imbas berulang setiap 5 minit selama SCAN_MINUTES. Run seterusnya menunggu (queue) supaya
+# hanya satu imbasan berjalan: Twelve Data kekal ~2 request / 5 minit (~580 sehari, had 800).
 concurrency:
-  group: auto-signal
+  group: auto-signal${{ inputs.test && '-test' || '' }}
   cancel-in-progress: false
 
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -38,8 +41,22 @@ jobs:
           path: signal_state
           key: signal-state-${{ github.run_id }}
           restore-keys: signal-state-
-      - run: python telegram_bot/auto_signal.py ${{ inputs.test && '--test-telegram' || '' }}
+      - name: Imbas signal setiap 5 minit
+        run: |
+          if [ "${{ inputs.test }}" = "true" ]; then
+            exec python telegram_bot/auto_signal.py --test-telegram
+          fi
+          end=$((SECONDS + SCAN_MINUTES * 60)); failed=0
+          while :; do
+            python telegram_bot/auto_signal.py || failed=1
+            # tidur hingga 1 minit selepas candle M5 seterusnya tutup
+            wait=$(( 300 - $(date +%s) % 300 + 60 ))
+            [ $((SECONDS + wait)) -ge "$end" ] && break
+            sleep "$wait"
+          done
+          exit $failed
         env:
+          SCAN_MINUTES: 90
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_SIGNAL_CHAT_ID: ${{ secrets.TELEGRAM_SIGNAL_CHAT_ID }}
