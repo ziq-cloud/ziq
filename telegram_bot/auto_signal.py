@@ -1168,6 +1168,30 @@ def token_shape(token: str) -> str:
             f"format {'nampak betul' if ok else 'SALAH'}")
 
 
+def chat_id_shape(chat_id: str) -> str:
+    ok = chat_id.startswith("-100") and chat_id[1:].isdigit()
+    return (f"Bentuk Chat ID: {len(chat_id)} aksara, mula '{chat_id[:4]}'; "
+            f"{'nampak macam ID group' if ok else 'BUKAN bentuk ID supergroup (-100...)'}")
+
+
+def list_bot_chats(token: str) -> list[str]:
+    """Senarai group/channel yang bot nampak dalam getUpdates (untuk cari Chat ID betul)."""
+    try:
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates", timeout=30) as r:
+            updates = json.loads(r.read()).get("result", [])
+    except Exception as e:  # noqa: BLE001
+        return [f"getUpdates gagal: {e}"]
+    chats: dict = {}
+    for u in updates:
+        for key in ("message", "my_chat_member", "channel_post", "chat_member"):
+            chat = (u.get(key) or {}).get("chat")
+            if chat and chat.get("type") != "private":
+                chats[chat["id"]] = chat.get("title", "")
+    if not chats:
+        return ["Bot tak nampak mana-mana group. Buang & add semula bot ke group, hantar /start dalam group, kemudian cuba lagi."]
+    return ["Group yang bot nampak (guna ID ini):"] + [f"  {cid}  {title}" for cid, title in chats.items()]
+
+
 def test_telegram(token: str, chat_id: str) -> int:
     """Hantar 1 mesej test supaya token + Chat ID boleh disahkan tanpa tunggu signal."""
     brand = os.environ.get("SIGNAL_BRAND") or "ZIQFX AI SIGNAL"
@@ -1177,6 +1201,10 @@ def test_telegram(token: str, chat_id: str) -> int:
         detail = e.read().decode(errors="replace")
         print(f"Error: Telegram tolak ({e.code}): {detail}", file=sys.stderr)
         print(token_shape(token), file=sys.stderr)
+        if "chat not found" in detail:
+            print(chat_id_shape(chat_id), file=sys.stderr)
+            for line in list_bot_chats(token):
+                print(line, file=sys.stderr)
         return 1
     except Exception as e:  # noqa: BLE001
         print(f"Error: Telegram gagal: {e}", file=sys.stderr)

@@ -490,3 +490,8 @@ def test_token_shape_does_not_leak_token():
     out = A.token_shape(good)
     assert "nampak betul" in out and good not in out and "A" * 35 not in out
     assert "SALAH" in A.token_shape("@mybot")
+
+
+def test_chat_id_shape():
+    assert "nampak macam" in A.chat_id_shape("-1001234567890")
+    assert "BUKAN" in A.chat_id_shape("@mygroup")
