@@ -138,4 +138,4 @@ Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
 
 Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
 
-Nota: workflow jalan setiap 5 minit. Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: 2 request setiap run, lebih kurang 580 sehari (had percuma 800).
+Nota: GitHub hanya mulakan cron lebih kurang sekali sejam, jadi setiap run imbas berulang setiap 5 minit selama 90 minit (run seterusnya menunggu giliran). Repo ini public, jadi minit GitHub Actions percuma tanpa had. Kredit Twelve Data: 2 request setiap run, lebih kurang 580 sehari (had percuma 800).
