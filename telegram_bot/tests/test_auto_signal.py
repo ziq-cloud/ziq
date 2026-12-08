@@ -457,3 +457,41 @@ def test_tp4_runner_expiry_message():
     msg = A.format_update(rec, "EXPIRE", 2040.0)
     assert "TP4 DITUTUP +400 PIPS" in msg
     assert "TP4 OPEN" in A.format_update(rec, "TP3", 2030.0)
+
+
+def test_test_telegram_sends_one_message_and_skips_scan(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    with mock.patch.object(A, "send_message", return_value=1) as sm, \
+            mock.patch.object(A, "fetch_candles", side_effect=AssertionError("no scan")) as fs:
+        assert A.main(["--test-telegram"]) == 0
+    sm.assert_called_once()
+    assert sm.call_args.args[:2] == ("t", "-100")
+    fs.assert_not_called()
+
+
+def test_test_telegram_reports_failure(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    with mock.patch.object(A, "send_message", side_effect=RuntimeError("chat not found")):
+        assert A.main(["--test-telegram"]) == 1
+
+
+def test_secrets_with_trailing_newline_are_stripped(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t\n")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", " -100 \n")
+    with mock.patch.object(A, "send_message", return_value=1) as sm:
+        assert A.main(["--test-telegram"]) == 0
+    assert sm.call_args.args[:2] == ("t", "-100")
+
+
+def test_token_shape_does_not_leak_token():
+    good = "1234567890:" + "A" * 35
+    out = A.token_shape(good)
+    assert "nampak betul" in out and good not in out and "A" * 35 not in out
+    assert "SALAH" in A.token_shape("@mybot")
+
+
+def test_chat_id_shape():
+    assert "nampak macam" in A.chat_id_shape("-1001234567890")
+    assert "BUKAN" in A.chat_id_shape("@mygroup")
