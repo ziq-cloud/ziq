@@ -475,3 +475,11 @@ def test_test_telegram_reports_failure(monkeypatch):
     monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
     with mock.patch.object(A, "send_message", side_effect=RuntimeError("chat not found")):
         assert A.main(["--test-telegram"]) == 1
+
+
+def test_secrets_with_trailing_newline_are_stripped(monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "t\n")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", " -100 \n")
+    with mock.patch.object(A, "send_message", return_value=1) as sm:
+        assert A.main(["--test-telegram"]) == 0
+    assert sm.call_args.args[:2] == ("t", "-100")

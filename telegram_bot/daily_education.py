@@ -156,6 +156,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="cetak post, tak hantar")
     parser.add_argument("--topic", help="paksa topik tertentu")
     args = parser.parse_args(argv)
+    for k in ("ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"):
+        if k in os.environ:
+            os.environ[k] = os.environ[k].strip()
 
     required = ["ANTHROPIC_API_KEY"] + ([] if args.dry_run else ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"])
     missing = [k for k in required if not os.environ.get(k)]

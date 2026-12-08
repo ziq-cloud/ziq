@@ -1182,6 +1182,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--chart-dir", default="signal_charts")
     parser.add_argument("--test-telegram", action="store_true", help="hantar 1 mesej test ke group, kemudian keluar")
     args = parser.parse_args(argv)
+    # Secret yang di-paste dengan Enter/space di hujung akan rosakkan URL Telegram
+    for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_SIGNAL_CHAT_ID", "TWELVEDATA_API_KEY"):
+        if k in os.environ:
+            os.environ[k] = os.environ[k].strip()
 
     tfs = [x.strip().upper() for x in args.timeframes.split(",") if x.strip()]
     bad = [x for x in tfs if x not in TIMEFRAMES]
