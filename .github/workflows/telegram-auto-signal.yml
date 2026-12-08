@@ -71,12 +71,15 @@ jobs:
           SIGNAL_SYMBOLS: XAU/USD
           SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
           SIGNAL_TIMEFRAMES: ${{ vars.SIGNAL_TIMEFRAMES || 'M5,M15,H1,H4' }}
-          SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN }}
+          # M15 guna semua strategi + syarat dilonggarkan supaya kebanyakan hari ada signal
+          # (backtest 21 Nov-8 Dis 2026: 11/15 hari ada signal, ~3.7 sehari). Kosongkan dengan Variable.
+          SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN || 'M15=PULLBACK,RBR,DBD,SR,BREAKOUT,TRENDLINE,DOJI' }}
+          SIGNAL_STRONG_CANDLE_ATR: ${{ vars.SIGNAL_STRONG_CANDLE_ATR || '0.4' }}
           SIGNAL_SESSIONS: ${{ vars.SIGNAL_SESSIONS || 'all' }}
           SIGNAL_SCALPING: ${{ vars.SIGNAL_SCALPING || '1' }}
           SIGNAL_RISK_USD: ${{ vars.SIGNAL_RISK_USD || '100' }}
           SIGNAL_ZONE_PIPS: ${{ vars.SIGNAL_ZONE_PIPS || '30' }}
-          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '2' }}
+          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '1' }}
       - if: always()
         uses: actions/cache/save@v4
         with:
