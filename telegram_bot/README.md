@@ -35,6 +35,22 @@ python -m pytest telegram_bot/tests -q
 
 ---
 
+# Ayat Semangat Pagi untuk Trader
+
+Setiap hari pukul **7:30 pagi (waktu Malaysia)**, `daily_motivation.py` hantar satu ayat semangat ke Telegram:
+- Claude tulis ayat **baru setiap hari** ikut tema yang bergilir (32 tema: disiplin, sabar, jaga risiko, emosi dan lain-lain).
+- Kalau Claude gagal atau `ANTHROPIC_API_KEY` tiada, ayat diambil dari senarai simpanan 62 ayat (bergilir, tak berulang selama 62 hari).
+
+**Setup:** guna secret yang sama dengan post education (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY`). Nak hantar ke group/channel lain? Tambah secret `TELEGRAM_MOTIVATION_CHAT_ID`.
+
+**Uji:** tab Actions, pilih "Telegram daily trader motivation", tekan **Run workflow**.
+
+- **Masa post:** ubah `cron` dalam `.github/workflows/telegram-daily-motivation.yml` (UTC; 7:30 pagi MYT = `30 23 * * *`).
+- **Tema / ayat simpanan:** ubah `THEMES` dan `FALLBACK_QUOTES` dalam `daily_motivation.py`.
+- **Lihat tanpa hantar:** `python telegram_bot/daily_motivation.py --dry-run --offline`
+
+---
+
 # Auto Signal: Setup Confirmation Kuat → Group Indicator
 
 `auto_signal.py` imbas chart **XAUUSD (gold) sahaja** pada **M5, M15, H1 dan H4** setiap 5 minit (GitHub Actions). Bila jumpa setup, ia hantar **gambar chart (EMA, entry, SL, TP) + caption** ke group indicator.
