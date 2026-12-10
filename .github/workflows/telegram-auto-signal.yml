@@ -71,15 +71,31 @@ jobs:
           SIGNAL_SYMBOLS: XAU/USD
           SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
           SIGNAL_TIMEFRAMES: ${{ vars.SIGNAL_TIMEFRAMES || 'M5,M15,H1,H4' }}
-          # M15 guna semua strategi + syarat dilonggarkan supaya kebanyakan hari ada signal
-          # (backtest 21 Nov-8 Dis 2026: 11/15 hari ada signal, ~3.7 sehari). Kosongkan dengan Variable.
-          SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN || 'M15=PULLBACK,RBR,DBD,DBR,RBD,SR,BREAKOUT,TRENDLINE,DOJI' }}
-          SIGNAL_STRONG_CANDLE_ATR: ${{ vars.SIGNAL_STRONG_CANDLE_ATR || '0.4' }}
-          SIGNAL_SESSIONS: ${{ vars.SIGNAL_SESSIONS || 'all' }}
+          # Kosong = guna default kod (DEFAULT_PLAN, candle kuat 0.6 ATR, sesi London/NY, 2 confluence).
+          # Override M15 yang longgar (semua strategi, 1 confluence, 0.4 ATR, 24 jam) dibuang: backtest
+          # Ogos-Dis 2026 M15 = 506 signal, win 27%, -305R. Default = 19 signal, win 63%, +14R.
+          SIGNAL_PLAN: ${{ vars.SIGNAL_PLAN }}
+          SIGNAL_STRONG_CANDLE_ATR: ${{ vars.SIGNAL_STRONG_CANDLE_ATR }}
+          SIGNAL_SESSIONS: ${{ vars.SIGNAL_SESSIONS }}
           SIGNAL_SCALPING: ${{ vars.SIGNAL_SCALPING || '1' }}
           SIGNAL_RISK_USD: ${{ vars.SIGNAL_RISK_USD || '100' }}
           SIGNAL_ZONE_PIPS: ${{ vars.SIGNAL_ZONE_PIPS || '30' }}
-          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES || '1' }}
+          SIGNAL_MIN_CONFLUENCES: ${{ vars.SIGNAL_MIN_CONFLUENCES }}
+          # Enjin confirmation baru jalan SELARI (shadow): nilai candle yang sama, rekod dalam
+          # signal_state/history.jsonl, TIDAK hantar ke group. off = matikan.
+          SIGNAL_ENGINE_MODE: ${{ vars.SIGNAL_ENGINE_MODE || 'shadow' }}
+          # (pilihan) chat peribadi/admin untuk tengok preview signal enjin
+          SIGNAL_ENGINE_CHAT_ID: ${{ secrets.SIGNAL_ENGINE_CHAT_ID }}
+          SIGNAL_ENGINE_MIN_SCORE: ${{ vars.SIGNAL_ENGINE_MIN_SCORE }}
+          SIGNAL_ENGINE_MODULES: ${{ vars.SIGNAL_ENGINE_MODULES }}
+      # Sejarah signal (live + shadow) untuk perbandingan; muat turun dari halaman run (Artifacts)
+      - if: always() && !inputs.test && !inputs.demo
+        uses: actions/upload-artifact@v4
+        with:
+          name: signal-history-${{ github.run_id }}
+          path: signal_state/history.jsonl
+          retention-days: 14
+          if-no-files-found: ignore
       - if: always()
         uses: actions/cache/save@v4
         with:

@@ -23,6 +23,11 @@ Env:
   SIGNAL_RISK_USD           (pilihan) risk setiap trade untuk kira lot, default 100
   SIGNAL_ZONE_PIPS          (pilihan) lebar Entry Zone, default 30
   SIGNAL_TIMEFRAMES         (pilihan) cth "M15,H1", default "M5,M15,H1,H4"
+  SIGNAL_ENGINE_MODE        (pilihan) shadow (default) / off. Enjin confirmation baru (engine/) menilai
+                            candle yang sama, rekod keputusan + hasil dalam signal_state/history.jsonl,
+                            TIDAK hantar ke group.
+  SIGNAL_ENGINE_CHAT_ID     (pilihan) chat peribadi/admin untuk preview signal enjin shadow
+  SIGNAL_ENGINE_*           (pilihan) setting enjin, lihat engine/config.py
 
 Guna --dry-run untuk cetak signal tanpa hantar.
 """
@@ -42,6 +47,9 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from engine.indicators import atr, ema, rsi  # noqa: E402
+
 OUTPUT_SIZE = 5000
 MODEL = "claude-opus-5-5"
 DISCLAIMER = "⚠️ Bukan nasihat kewangan. Guna risk management sendiri."
@@ -53,7 +61,7 @@ def session_hours() -> tuple[int, int]:
     """Jam UTC M5/M15 boleh keluar signal. SIGNAL_SESSIONS=all → sepanjang market buka."""
     return (0, 24) if os.environ.get("SIGNAL_SESSIONS", "").strip().lower() == "all" else SESSION_UTC
 COOLDOWN_BARS = 8
-MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES", "2"))
+MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES") or "2")
 DAY, WEEK = 1440, 10080
 MYT = dt.timezone(dt.timedelta(hours=8))
 
@@ -116,53 +124,7 @@ class Signal:
 # ---------------------------------------------------------------- indikator
 
 
-def ema(values: list[float], period: int) -> list[float | None]:
-    out: list[float | None] = [None] * len(values)
-    if len(values) < period:
-        return out
-    k = 2 / (period + 1)
-    prev = sum(values[:period]) / period
-    out[period - 1] = prev
-    for i in range(period, len(values)):
-        prev = values[i] * k + prev * (1 - k)
-        out[i] = prev
-    return out
-
-
-def rsi(closes: list[float], period: int = 14) -> list[float | None]:
-    out: list[float | None] = [None] * len(closes)
-    if len(closes) <= period:
-        return out
-    gains = losses = 0.0
-    for i in range(1, period + 1):
-        d = closes[i] - closes[i - 1]
-        gains += max(d, 0)
-        losses += max(-d, 0)
-    ag, al = gains / period, losses / period
-    out[period] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
-    for i in range(period + 1, len(closes)):
-        d = closes[i] - closes[i - 1]
-        ag = (ag * (period - 1) + max(d, 0)) / period
-        al = (al * (period - 1) + max(-d, 0)) / period
-        out[i] = 100.0 if al == 0 else 100 - 100 / (1 + ag / al)
-    return out
-
-
-def atr(candles: list[Candle], period: int = 14) -> list[float | None]:
-    out: list[float | None] = [None] * len(candles)
-    if len(candles) <= period:
-        return out
-    trs = [candles[0].h - candles[0].l]
-    for i in range(1, len(candles)):
-        p = candles[i - 1].c
-        c = candles[i]
-        trs.append(max(c.h - c.l, abs(c.h - p), abs(c.l - p)))
-    prev = sum(trs[1 : period + 1]) / period
-    out[period] = prev
-    for i in range(period + 1, len(candles)):
-        prev = (prev * (period - 1) + trs[i]) / period
-        out[i] = prev
-    return out
+# ema / rsi / atr: satu sumber dalam engine/indicators.py (diimport di atas)
 
 
 def resample(candles: list[Candle], minutes: int) -> list[Candle]:
@@ -251,7 +213,7 @@ def plan_for(tf: str) -> str:
 PIVOT_N = 3  # swing high/low: tertinggi/terendah dalam 3 candle kiri & kanan
 LOOKBACK = 200  # candle untuk cari level S/R dan trendline
 ZONE_MAX_AGE = 100  # candle: zon RBR/DBD lebih lama dianggap basi
-STRONG_CANDLE_ATR = float(os.environ.get("SIGNAL_STRONG_CANDLE_ATR", "0.6"))
+STRONG_CANDLE_ATR = float(os.environ.get("SIGNAL_STRONG_CANDLE_ATR") or "0.6")
 
 
 def _pattern(prev: Candle, cur: Candle, side: str) -> str | None:
@@ -1162,6 +1124,213 @@ def next_number(state: dict, when: dt.datetime) -> int:
 # ---------------------------------------------------------------- main
 
 
+# ---------------------------------------------------------------- sejarah signal + enjin confirmation (shadow)
+
+HISTORY_MAX = int(os.environ.get("SIGNAL_HISTORY_MAX") or "20000")
+_history: list[dict] = []  # baris baru untuk signal_state/history.jsonl (ditulis dalam main)
+
+
+def outcome_r(side: str, entry: float, sl: float, events) -> float:
+    """Hasil kasar dalam R ikut pengurusan bot: 25% tutup di TP1, TP2, TP3; baki di exit terakhir."""
+    risk = abs(entry - sl)
+    if risk <= 0:
+        return 0.0
+    sign = 1 if side == "BUY" else -1
+    r, left = 0.0, 1.0
+    for kind, price in events:
+        move = sign * (price - entry) / risk
+        if kind in ("TP1", "TP2", "TP3"):
+            r += 0.25 * move
+            left -= 0.25
+        else:
+            r += left * move
+            left = 0.0
+    return r
+
+
+def record_result(kind: str, rec: dict) -> None:
+    _history.append({
+        "type": kind, "key": rec["key"], "symbol": rec["symbol"], "tf": rec.get("tf"), "side": rec["side"],
+        "time": rec["time"], "entry": rec["entry"], "sl": rec["sl"], "number": rec.get("number"),
+        "score": rec.get("score"), "events": rec.get("hist", []),
+        "r": round(outcome_r(rec["side"], rec["entry"], rec["sl"], rec.get("hist", [])), 3),
+        "closed": rec.get("checked"),
+    })
+
+
+def append_history(path: Path, rows: list[dict]) -> None:
+    if not rows:
+        return
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = path.read_text().splitlines() if path.exists() else []
+    lines += [json.dumps(r, default=str, ensure_ascii=False) for r in rows]
+    path.write_text("\n".join(lines[-HISTORY_MAX:]) + "\n")
+
+
+def engine_mode() -> str:
+    """off / shadow. shadow = enjin baru menilai setiap candle dan rekod keputusan; TIDAK hantar ke group."""
+    mode = (os.environ.get("SIGNAL_ENGINE_MODE") or "shadow").strip().lower()
+    return mode if mode in ("off", "shadow") else "shadow"
+
+
+def engine_frames(data: dict[str, list[Candle]], now: dt.datetime) -> dict[str, list[Candle]]:
+    """Candle tutup setiap TF untuk enjin, tanpa candle palsu hujung minggu."""
+    from engine import drop_closed_market
+
+    out: dict[str, list[Candle]] = {}
+    m5 = drop_closed_market(data["5min"]) if "5min" in data else []
+    if m5:
+        out["M5"] = m5
+        out["M15"] = closed_only(resample(m5, 15), now, 15)
+    h1 = drop_closed_market(data["1h"]) if data.get("1h") else (closed_only(resample(m5, 60), now, 60) if m5 else [])
+    if h1:
+        out["H1"] = h1
+        out["H4"] = closed_only(resample(h1, 240), now, 240)
+        out["D1"] = closed_only(resample(h1, DAY), now, DAY)
+    return out
+
+
+def _compact(ev) -> dict:
+    return {
+        "tf": ev.tf, "side": ev.side, "time": ev.time, "price": ev.price, "score": ev.score, "band": ev.band,
+        "condition": ev.condition, "decision": ev.decision, "reasons": ev.reasons, "entry": ev.entry, "sl": ev.sl,
+        "tps": ev.tps, "volatility": ev.volatility, "mtf": ev.mtf,
+        "checks": [[c["name"], c["passed"], c["points"], c["max"], c["detail"]] for c in ev.confirmations],
+    }
+
+
+def engine_record(symbol: str, ev) -> dict:
+    opened = dt.datetime.strptime(ev.time, "%Y-%m-%d %H:%M")
+    return {
+        "key": f"{symbol}|{ev.tf}|{ev.side}|{ev.time}", "symbol": symbol, "tf": ev.tf, "side": ev.side,
+        "entry": ev.entry, "sl": ev.sl, "tp1": ev.tps[0], "tp2": ev.tps[1], "tp3": ev.tps[2], "time": ev.time,
+        "stage": 0, "checked": (opened + dt.timedelta(minutes=TIMEFRAMES[ev.tf].minutes - 1)).strftime("%Y-%m-%d %H:%M"),
+        "expire_h": TIMEFRAMES[ev.tf].expire_h, "score": ev.score, "hist": [],
+    }
+
+
+def format_engine_message(ev, symbol: str, shadow: bool = True) -> str:
+    """Signal enjin dengan semua medan (mesej teks HTML; terlalu panjang untuk caption gambar)."""
+    d = _decimals(symbol)
+    sym = symbol.replace("/", "")
+    e = html.escape
+    buy = ev.side == "BUY"
+    myt = dt.datetime.strptime(ev.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=TIMEFRAMES[ev.tf].minutes, hours=8)
+    risk = abs(ev.entry - ev.sl)
+    rp = pips(symbol, risk)
+    zone = pip_size(symbol) * ZONE_PIPS / 2
+    sign = 1 if buy else -1
+    tp = [(t, pips(symbol, sign * (t - ev.entry)), abs(t - ev.entry) / risk) for t in ev.tps]
+    checks = {c["name"]: c for c in ev.confirmations}
+
+    def row(icon: str, label: str, name: str) -> str:
+        c = checks[name]
+        mark = "➖" if not c["enabled"] else ("✅" if c["passed"] else "❌")
+        return f"{icon} {label}: {mark} {e(c['detail'])}"
+
+    lines = [
+        ("🧪 <b>SHADOW — ENJIN BARU (UJIAN, BUKAN UNTUK ENTRY)</b>\n" if shadow else "")
+        + f"🤖🔥 <b>{e(BRAND)} — CONFIRMATION ENGINE</b>",
+        "",
+        f"📅 {myt:%d/%m/%Y} | ⏰ {myt:%H:%M} MYT | ⏱ TF {ev.tf}",
+        f"📊 <b>{sym} — {ev.side} {'🟢' if buy else '🔴'}</b>",
+        "",
+        f"💹 Market Price: {ev.price:.{d}f}",
+        f"🎯 Entry Zone: {ev.entry - zone:.{d}f} – {ev.entry + zone:.{d}f}",
+        f"🛑 Stop Loss: {ev.sl:.{d}f} (-{rp} pips)",
+    ]
+    lines += [f"{m} TP{n}: {t:.{d}f} (+{p} pips, 1:{rr:g})" for n, (m, (t, p, rr)) in
+              enumerate(zip(("🥇", "🥈", "🥉"), tp), start=1)]
+    lines += [
+        "🏁 TP4: OPEN / TRAILING STOP (SL ikut TP sebelumnya)",
+        f"⚖️ Risk:Reward 1:{tp[0][2]:g} / 1:{tp[1][2]:g} / 1:{tp[2][2]:g} | 💼 Lot (risk ${RISK_USD:g}): {lot_size(symbol, rp):.2f}",
+        "",
+        f"🧠 <b>AI Confidence: {ev.score:.0f}/100 ({ev.band})</b>",
+        f"🌍 Market Condition: {e(ev.condition)} | Volatiliti {ev.volatility}",
+        row("📈", "EMA", "ema"),
+        row("🏗", "Structure", "structure"),
+        row("🧱", "Supply/Demand", "zones"),
+        row("💧", "Liquidity", "liquidity"),
+        row("🕯", "Candle", "candle"),
+        row("📊", "RSI", "rsi"),
+        row("🔊", "Volume", "volume"),
+        row("🧭", "MTF", "mtf"),
+        "",
+        f"📝 {e(ev.explanation)}",
+        "",
+        "⚠️ Bukan nasihat kewangan. Guna risk management sendiri.",
+        f"#{sym} #GOLD #ZIQFX #AIENGINE",
+    ]
+    return "\n".join(lines)
+
+
+def run_engine(state: dict, symbol: str, data: dict[str, list[Candle]], now: dt.datetime, tfs: list[str],
+               dry_run: bool) -> int:
+    """Mod shadow: nilai candle tutup terkini dengan enjin baru, rekod keputusan, jejak hasil. Tak hantar ke group."""
+    from engine import Engine, build_markets
+    from engine.config import from_env
+
+    cfg = from_env()
+    errors = 0
+    if "5min" in data:  # jejak signal shadow yang masih terbuka (tanpa mesej)
+        keep = []
+        for rec in state.get("engine_open", []):
+            if rec["symbol"] == symbol:
+                events = track(rec, data["5min"], now)
+                rec["hist"] = rec.get("hist", []) + [[k, round(p, 5)] for k, p in events]
+                if rec.get("closed"):
+                    record_result("engine_result", rec)
+                    continue
+            keep.append(rec)
+        state["engine_open"] = keep
+    eng = Engine(build_markets(engine_frames(data, now), cfg), cfg)
+    mem = state.setdefault("engine", {})
+    seen = mem.setdefault("seen", [])
+    stats = mem.setdefault("stats", {})
+    preview = (os.environ.get("SIGNAL_ENGINE_CHAT_ID") or "").strip()
+    for tf in tfs:
+        mk = eng.markets.get(tf)
+        if not mk:
+            continue
+        step = dt.timedelta(minutes=TIMEFRAMES[tf].minutes)
+        for i in range(max(2, len(mk) - 2), len(mk)):
+            if now - (mk.candles[i].t + step) > dt.timedelta(minutes=TIMEFRAMES[tf].max_age):
+                continue
+            for side in eng.triggers(tf, i):
+                ev = eng.evaluate(tf, i, side)
+                key = f"{symbol}|{ev.key}"
+                if key in seen:
+                    continue
+                seen.append(key)
+                if ev.is_signal:
+                    eng.accept(ev, mem)
+                day = stats.setdefault(ev.time[:10], {})
+                tag = "SIGNAL" if ev.is_signal else (ev.reasons[0].split(" (")[0].split(":")[0] if ev.reasons else "?")
+                day[tag] = day.get(tag, 0) + 1
+                # rekod signal + calon hampir lulus (skor >= weak); kiraan semua calon dalam stats
+                if ev.is_signal or ev.score >= cfg.weak:
+                    _history.append({"type": "engine_eval", "symbol": symbol, "at": now.isoformat(timespec="minutes"),
+                                     **_compact(ev)})
+                if not ev.is_signal:
+                    continue
+                state.setdefault("engine_open", []).append(engine_record(symbol, ev))
+                text = format_engine_message(ev, symbol)
+                if dry_run:
+                    print(f"[engine shadow]\n{text}\n")
+                elif preview:
+                    try:
+                        send_message(os.environ["TELEGRAM_BOT_TOKEN"], preview, text, parse_mode="HTML")
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"Error hantar preview enjin: {exc}", file=sys.stderr)
+                        errors += 1
+                print(f"Enjin (shadow): {key} skor {ev.score:.0f}")
+    del seen[:-1000]
+    for k in sorted(stats)[:-45]:
+        del stats[k]
+    return errors
+
+
+
 def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt.datetime, dry_run: bool) -> int:
     """Hantar update TP/SL (reply pada mesej signal asal). Pulangkan bilangan error."""
     errors = 0
@@ -1172,6 +1341,7 @@ def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt
             continue
         snapshot = dict(rec)
         events = track(rec, candles, now)
+        rec["hist"] = rec.get("hist", []) + [[k, round(p, 5)] for k, p in events]  # list baru: snapshot kekal
         try:
             for kind, price in events:
                 text = format_update(rec, kind, price)
@@ -1186,6 +1356,8 @@ def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt
             rec = snapshot  # cuba semula run seterusnya
         if not rec.get("closed"):
             keep.append(rec)
+        else:
+            record_result("live_result", rec)
     state["open"] = keep
     return errors
 
@@ -1381,9 +1553,16 @@ def main(argv: list[str] | None = None) -> int:
                 state.setdefault("sent", []).append(signal_key(s))
         if not found:
             print(f"{symbol}: tiada setup ({', '.join(t for t in tfs if TIMEFRAMES[t].source in data)})")
+        if engine_mode() == "shadow" and data:
+            try:
+                run_engine(state, symbol, data, now, tfs, args.dry_run)  # error enjin tak gagalkan run
+            except Exception as exc:  # noqa: BLE001  enjin shadow tak boleh ganggu signal live
+                print(f"Error enjin shadow {symbol}: {exc}", file=sys.stderr)
 
     if not args.dry_run:
         save_state(state_path, state)
+        append_history(state_path.parent / "history.jsonl", _history)
+    _history.clear()
     return 1 if errors else 0
 
 
