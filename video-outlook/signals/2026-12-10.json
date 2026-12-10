@@ -1,0 +1,23 @@
+{
+ "day": "2026-12-10",
+ "signals": [
+  {
+   "skipped": true,
+   "why": "risk 21.7 / TP1 3845.0",
+   "at": "2026-12-10 07:30:00",
+   "setup": "Z3 BUY confirmation 3826\u20133816"
+  },
+  {
+   "skipped": true,
+   "why": "risk 36.3 / TP1 3816.0",
+   "at": "2026-12-10 11:15:00",
+   "setup": "Z4 BUY confirmation 3799\u20133785"
+  },
+  {
+   "skipped": true,
+   "why": "risk 41.6 / TP1 3785.0",
+   "at": "2026-12-10 21:30:00",
+   "setup": "Z3 SELL continuation 3826\u20133816"
+  }
+ ]
+}
