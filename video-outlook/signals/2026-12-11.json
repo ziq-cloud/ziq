@@ -1,0 +1,46 @@
+{
+ "day": "2026-12-11",
+ "signals": [
+  {
+   "skipped": true,
+   "why": "risk 29.1 / TP1 3695.0",
+   "at": "2026-12-11 08:45:00",
+   "setup": "Z3 BUY confirmation 3682\u20133677"
+  },
+  {
+   "at": "2026-12-11 12:30:00",
+   "setup": "Z4 BUY confirmation 3646\u20133631",
+   "side": "BUY",
+   "entry": 3654.36,
+   "sl": 3640.59,
+   "tp": [
+    3677.0,
+    3682.0,
+    3695.0
+   ],
+   "risk": 13.77,
+   "exit": 3695.0,
+   "exit_at": "2026-12-11 15:45:00",
+   "reason": "TP3",
+   "tp_hit": [
+    1,
+    2,
+    3
+   ],
+   "r": 2.95,
+   "pts": 40.64
+  },
+  {
+   "skipped": true,
+   "why": "risk 24.4 / TP1 3703.0",
+   "at": "2026-12-11 20:45:00",
+   "setup": "Z2 SELL confirmation 3713\u20133721"
+  },
+  {
+   "skipped": true,
+   "why": "risk 25.4 / TP1 3682.0",
+   "at": "2026-12-11 22:45:00",
+   "setup": "Z1 SELL confirmation 3695\u20133703"
+  }
+ ]
+}
