@@ -97,15 +97,8 @@ Bila **TF kecil (M5/M15) lawan trend TF besar** (cth H1 BUY tapi M5 SELL), setup
 ### Strategi baru (9 Dis 2026): RBS/SBR, DBR, RBD
 Backtest H1 Mei–Dis 2026 selepas spread $0.30: RBS 41 signal, win 46%, +0.37R/signal (terbaik); PULLBACK H1 21 signal, −0.22R (dibuang dari H1). H1+H4 keseluruhan: 194 → 217 signal, purata +0.10R → +0.18R (sebelum spread). M5: semua strategi selain PULLBACK/RBR/DBD rugi, jadi M5 tak diubah.
 
-### Setting lebih kerap (default workflow sejak 8 Dis 2026)
-Supaya kebanyakan hari ada signal, workflow guna: M15 semua strategi (`SIGNAL_PLAN`), candle confirmation ≥ 0.4 ATR (`SIGNAL_STRONG_CANDLE_ATR`), 1 confluence (`SIGNAL_MIN_CONFLUENCES=1`).
-
-| Setting | Hari ada signal (21 Nov–8 Dis) | Signal sehari | Win / purata (3 minggu) | H1+H4 Mei–Dis |
-|---|---|---|---|---|
-| Asal (ketat) | 6/15 | 1.1 | 12% / −0.66R | 147 signal, 36%, +0.04R |
-| Lebih kerap (default) | 11/15 | 3.7 | 33% / −0.08R | 194 signal, 38%, +0.10R |
-
-Kedua-dua setting rugi dalam 3 minggu terakhir; tiada setting yang diuji untung dan ada signal setiap hari. Untuk kembali ke setting asal, set Variables `SIGNAL_PLAN=M15=PULLBACK,RBR,DBD`, `SIGNAL_STRONG_CANDLE_ATR=0.6`, `SIGNAL_MIN_CONFLUENCES=2`.
+### Setting longgar M15 dibuang (10 Dis 2026)
+Override workflow "lebih kerap" (M15 semua strategi, candle 0.4 ATR, 1 confluence, 24 jam) dibuang. Backtest Ogos–Dis 2026: M15 longgar 506 signal, win 27%, −305R; default 19 signal, win 63%, +14R. Workflow kini guna default kod (Variables kosong = default).
 
 ### Strategi aktif setiap TF (ikut backtest)
 | TF | Strategi | Backtest XAUUSD (spread 0.50 ditolak) |
@@ -159,8 +152,57 @@ Urutan: TP1 (SL ke BE) → TP2 (SL ke TP1) → TP3 (SL ke TP2, TP4 open) → TP4
    - `TWELVEDATA_API_KEY`
    - `TELEGRAM_SIGNAL_CHAT_ID` (Chat ID group indicator)
    - `TELEGRAM_BOT_TOKEN` dan `ANTHROPIC_API_KEY` (dah ada)
-4. (Pilihan) Tab **Variables**: `SIGNAL_RISK_USD` (default 100), `SIGNAL_ZONE_PIPS` (default 30), `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah), `SIGNAL_SESSIONS` (`all` default = M5/M15 sepanjang market buka; `london_ny` = sesi London/NY sahaja).
+4. (Pilihan) Tab **Variables**: `SIGNAL_RISK_USD` (default 100), `SIGNAL_ZONE_PIPS` (default 30), `SIGNAL_PLAN` (strategi setiap TF), `SIGNAL_TIMEFRAMES` (default `M5,M15,H1,H4`), `SIGNAL_BRAND` (nama di atas signal, default `ZIQFX AI SIGNAL`), `SIGNAL_MIN_CONFLUENCES` (`2` = lebih banyak signal tapi lebih lemah), `SIGNAL_SESSIONS` (kosong = M5/M15 sesi London/NY sahaja, 07:00–20:00 UTC; `all` = sepanjang market buka).
 5. Uji: tab Actions, pilih "Telegram auto signal", tekan **Run workflow**. Kalau tiada setup, log akan tunjuk `tiada setup` (normal).
+
+## Enjin confirmation baru (mod SHADOW, sejak 10 Dis 2026)
+Folder `engine/` ialah enjin confirmation berwajaran. Ia **jalan selari** dengan bot sekarang: setiap run ia menilai candle yang sama, merekod keputusan dan menjejak hasil signal sendiri, tapi **tidak hantar apa-apa ke group**. Selepas 2–4 minggu, bandingkan hasil kedua-dua sistem dalam `history.jsonl` sebelum buat keputusan untuk tukar.
+
+| Modul | Fail | Mata |
+|---|---|---|
+| EMA 20/50/200: susunan, slope, mampat | `modules.ema_trend` | 15 |
+| Struktur: swing HH/HL/LH/LL, BOS/CHOCH ikut close, false breakout | `market._structure` | 20 |
+| Supply/demand + order block: fresh/diuji, kekuatan, invalid | `market._zones` | 15 |
+| Liquidity: BSL/SSL, equal H/L, PDH/PDL, high/low sesi lepas, sweep → rejection → shift | `market._liquidity` | 15 |
+| Candle: engulfing, hammer, shooting star, pin bar, rejection kuat | `modules.candle` | 15 |
+| RSI 14: momentum, divergence, OB/OS (sokongan sahaja) | `modules.rsi_momentum` | 5 |
+| Volume: tick volume | `modules.volume` | 5 (**OFF**: Twelve Data tiada volume XAU/USD) |
+| MTF: M5 → M15 confirm, H1 bias, H4 context | `engine.mtf` | 10 |
+
+- Skor = mata lulus ÷ jumlah wajaran modul yang aktif × 100. Modul yang dimatikan tak dikira, jadi 5 mata volume diagihkan sendiri.
+- Band: 85+ High, 70–84 Good, 55–69 Weak, bawah 55 NO TRADE. Signal keluar bila skor ≥ `min_score` (70).
+- ATR ialah **penapis**, bukan mata:
+  - regime rendah/tinggi/melampau;
+  - SL ikut struktur (zon / sweep / candle) + 0.3 ATR, minimum 1.2 ATR dan 40 pips, maksimum 2.5 ATR;
+  - jangan kejar bila harga > 1 ATR dari level.
+- Wajib lulus: candle confirmation, dan sama ada zon S&D/OB atau liquidity sweep.
+- Keadaan pasaran (9 kelas): Strong/Weak Bullish/Bearish, Sideways, High/Low Volatility, Potential Reversal, Breakout. Keadaan Sideways, Low Volatility, volatiliti melampau, atau arah lawan keadaan pasaran akan memberi `NO TRADE – WAIT FOR CONFIRMATION`.
+- Anti-repaint:
+  - candle tutup sahaja; swing disahkan selepas 3 candle; TF besar guna candle yang dah tutup;
+  - candle palsu hujung minggu Twelve Data (Jumaat 21:00 – Ahad 22:00 UTC) dibuang;
+  - satu signal setiap zon/sweep, cooldown 6 candle.
+- Semua setting dalam `engine/config.py`. Boleh override dengan Variables:
+  - `SIGNAL_ENGINE_MODE` (`shadow` / `off`)
+  - `SIGNAL_ENGINE_MIN_SCORE`
+  - `SIGNAL_ENGINE_MODULES` (cth `-rsi` atau `+volume`)
+  - `SIGNAL_ENGINE_WEIGHTS` (cth `structure=25`)
+  - mana-mana `SIGNAL_ENGINE_<NAMA>`
+- Preview: tambah Secret `SIGNAL_ENGINE_CHAT_ID` (chat peribadi/admin) untuk terima signal enjin dengan semua medan. Signal ini tak pergi ke group.
+- Sejarah: `signal_state/history.jsonl` simpan:
+  - `engine_eval`: signal enjin + calon hampir lulus, dengan setiap confirmation lulus/gagal;
+  - `engine_result` dan `live_result`: hasil dalam R.
+
+  Fail ini dimuat naik sebagai artifact `signal-history-*` setiap run.
+
+### Backtest enjin (A/B/C/D)
+```bash
+python telegram_bot/engine_backtest.py --json XAU_5min.json --tf M5,M15,H1,H4 --oos-from 2026-10-01 --out reports/
+```
+Ciri backtest:
+- Kos: spread 0.35 + slippage 0.10 (entry dan setiap exit stop) + komisen $7/lot.
+- Pengurusan trade sama dengan bot live (TP1→BE, TP2→SL TP1, TP3→SL TP2, TP4 lari; 25% setiap TP), dijejak pada candle M5.
+- Walk-forward: threshold dipilih dari 3 bulan sebelum, diuji pada bulan seterusnya.
+- Keputusan penuh: `reports/engine_backtest_2026-12-10.md`.
 
 ## Backtest dulu
 ```bash
