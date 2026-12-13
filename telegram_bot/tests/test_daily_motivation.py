@@ -46,7 +46,7 @@ def test_uses_fallback_when_claude_fails(monkeypatch, capsys):
             dm, "send_telegram", lambda t, c, text: sent.update(chat=c, text=text)
         ),
     ):
-        assert dm.main([]) == 0
+        assert dm.main(["--date", "2026-12-21"]) == 0
     assert sent["chat"] == "-100"
     assert any(q in sent["text"] for q in dm.FALLBACK_QUOTES)
 
@@ -58,7 +58,7 @@ def test_motivation_chat_id_overrides(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     sent = {}
     with mock.patch.object(dm, "send_telegram", lambda t, c, text: sent.update(chat=c)):
-        assert dm.main([]) == 0  # tanpa API key guna senarai simpanan
+        assert dm.main(["--date", "2026-12-21"]) == 0  # tanpa API key guna senarai simpanan
     assert sent["chat"] == "-200"
 
 
@@ -86,7 +86,7 @@ def test_main_sends_link_as_username(monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     sent = {}
     with mock.patch.object(dm, "send_telegram", lambda t, c, text: sent.update(chat=c)):
-        assert dm.main([]) == 0
+        assert dm.main(["--date", "2026-12-21"]) == 0
     assert sent["chat"] == "@ziqfx"
 
 
@@ -116,7 +116,7 @@ def test_main_sends_same_message_to_both_channels(monkeypatch):
     with mock.patch.object(
         dm, "send_telegram", lambda t, c, text: sent.append((c, text))
     ):
-        assert dm.main([]) == 0
+        assert dm.main(["--date", "2026-12-21"]) == 0
     assert [c for c, _ in sent] == ["@aaa", "@bbb"]
     assert sent[0][1] == sent[1][1]
 

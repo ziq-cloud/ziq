@@ -41,6 +41,12 @@ Setiap hari pukul **7:30 pagi (waktu Malaysia)**, `daily_motivation.py` hantar s
 - Claude tulis ayat **baru setiap hari** ikut tema yang bergilir (32 tema: disiplin, sabar, jaga risiko, emosi dan lain-lain).
 - Kalau Claude gagal atau `ANTHROPIC_API_KEY` tiada, ayat diambil dari senarai simpanan 70 ayat (bergilir, tak berulang selama 70 hari).
 
+**Sabtu dan Ahad** (`weekend_posts.py`) ayat pagi diganti dengan post hujung minggu yang lebih panjang:
+- **Sabtu: Weekend Reflection** (ucapan hujung minggu, motivasi profit/loss, jangan revenge trade, refleksi minggu, peluang minggu depan).
+- **Ahad: Weekly Preparation** (ucapan Ahad, semak trading plan, risk management dan emosi, sedia untuk news dan volatility, semangat minggu baru).
+- Claude tulis post baru setiap minggu ikut "sudut" yang bergilir setiap minggu (14 sudut setiap hari). Post simpanan: 4 Sabtu + 4 Ahad.
+- Ubah gaya dalam `SYSTEM_PROMPTS`, sudut dalam `ANGLES`. Lihat tanpa hantar: `python telegram_bot/daily_motivation.py --dry-run --date 2026-12-19`
+
 **Setup:** guna secret yang sama dengan post education (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY`). Nak hantar ke channel public? Jadikan bot **admin** channel itu, kemudian tambah Variable (Settings, Secrets and variables, Actions, tab Variables) `TELEGRAM_MOTIVATION_CHAT_ID` = `@usernamechannel` (link `https://t.me/usernamechannel` pun boleh). **2 channel:** letak kedua-duanya dipisah koma (`https://t.me/aaa, https://t.me/bbb`), atau tambah variable kedua `TELEGRAM_MOTIVATION_CHAT_ID_2`. Kalau satu channel gagal, channel lain tetap dapat post.
 
 **Uji:** tab Actions, pilih "Telegram daily trader motivation", tekan **Run workflow**.
