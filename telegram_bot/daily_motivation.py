@@ -2,6 +2,7 @@
 
 Claude tulis ayat baru setiap hari ikut tema yang bergilir. Kalau Claude gagal atau
 ANTHROPIC_API_KEY tiada, ayat diambil dari senarai simpanan (bergilir, tak berulang).
+Sabtu dan Ahad diganti dengan post Weekend Reflection / Weekly Preparation (weekend_posts.py).
 
 Env:
   TELEGRAM_BOT_TOKEN           token dari @BotFather (wajib)
@@ -22,6 +23,7 @@ import os
 import re
 import sys
 
+import weekend_posts
 from daily_education import MODEL, MYT, TELEGRAM_LIMIT, send_telegram
 
 HEADER = "🌅 Semangat Pagi Trader"
@@ -194,7 +196,7 @@ def build_message(quote: str, day: dt.date) -> str:
     return head + quote + tail
 
 
-def generate_quote(theme: str, day: dt.date) -> str:
+def ask_claude(system: str, user: str) -> str:
     try:
         import anthropic
     except ImportError:
@@ -211,16 +213,11 @@ def generate_quote(theme: str, day: dt.date) -> str:
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
         output_config={"effort": "low"},
-        system=SYSTEM_PROMPT,
-        messages=[
-            {
-                "role": "user",
-                "content": f"Tarikh: {format_date(day)}. Tema hari ini: {theme}",
-            }
-        ],
+        system=system,
+        messages=[{"role": "user", "content": user}],
     )
     if response.stop_reason == "refusal":
-        raise RuntimeError(f"Claude menolak tema: {theme}")
+        raise RuntimeError("Claude menolak permintaan")
     text = (
         "".join(b.text for b in response.content if b.type == "text")
         .strip()
@@ -231,6 +228,19 @@ def generate_quote(theme: str, day: dt.date) -> str:
     return text
 
 
+def generate_quote(theme: str, day: dt.date) -> str:
+    return ask_claude(
+        SYSTEM_PROMPT, f"Tarikh: {format_date(day)}. Tema hari ini: {theme}"
+    )
+
+
+def fit_telegram(text: str) -> str:
+    text = text.strip()
+    if len(text) > TELEGRAM_LIMIT:
+        text = text[: TELEGRAM_LIMIT - 1].rstrip() + "…"
+    return text
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
@@ -238,6 +248,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument(
         "--offline", action="store_true", help="guna senarai simpanan sahaja"
+    )
+    parser.add_argument(
+        "--date",
+        type=dt.date.fromisoformat,
+        help="paksa tarikh (YYYY-MM-DD) untuk ujian",
     )
     args = parser.parse_args(argv)
     env = {k: os.environ.get(k, "").strip() for k in (
@@ -260,16 +275,34 @@ def main(argv: list[str] | None = None) -> int:
             print(f"Error: env tiada: {', '.join(missing)}", file=sys.stderr)
             return 2
 
-    day = dt.datetime.now(MYT).date()
+    day = args.date or dt.datetime.now(MYT).date()
+    use_claude = bool(env["ANTHROPIC_API_KEY"]) and not args.offline
+    kind = weekend_posts.weekend_kind(day)
     quote = None
-    if env["ANTHROPIC_API_KEY"] and not args.offline:
-        try:
-            quote = generate_quote(pick_theme(day), day)
-        except Exception as exc:  # noqa: BLE001
-            print(
-                f"Amaran: Claude gagal ({exc}), guna senarai simpanan", file=sys.stderr
-            )
-    message = build_message(quote or pick_fallback(day), day)
+    if kind:  # Sabtu/Ahad: post hujung minggu penuh
+        label = f"{kind}: {weekend_posts.pick_angle(day, kind)}"
+        if use_claude:
+            try:
+                quote = ask_claude(
+                    weekend_posts.SYSTEM_PROMPTS[kind],
+                    weekend_posts.user_prompt(day, kind),
+                )
+            except Exception as exc:  # noqa: BLE001
+                print(
+                    f"Amaran: Claude gagal ({exc}), guna post simpanan", file=sys.stderr
+                )
+        message = fit_telegram(quote or weekend_posts.pick_fallback(day, kind))
+    else:
+        label = pick_theme(day)
+        if use_claude:
+            try:
+                quote = generate_quote(label, day)
+            except Exception as exc:  # noqa: BLE001
+                print(
+                    f"Amaran: Claude gagal ({exc}), guna senarai simpanan",
+                    file=sys.stderr,
+                )
+        message = build_message(quote or pick_fallback(day), day)
 
     if args.dry_run:
         print(message)
@@ -279,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
     for chat_id in chat_ids:
         try:
             send_telegram(env["TELEGRAM_BOT_TOKEN"], chat_id, message)
-            print(f"Dihantar ke {chat_id} ({source}): {pick_theme(day)}")
+            print(f"Dihantar ke {chat_id} ({source}): {label}")
         except Exception as exc:  # noqa: BLE001
             failed += 1
             print(f"Error {chat_id}: {exc}", file=sys.stderr)
