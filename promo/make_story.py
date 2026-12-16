@@ -238,12 +238,126 @@ def phone_scene(img, t, s0, s1, src, ys, zoom=None):
         cx = (1 - zp) * cx + zp * (W / 2 - dxp * z); cy = (1 - zp) * cy + zp * (900 - dyp * z)
     mv.warp3d(img, L, cx, cy, ry=ry, rx=rx, scale=z, a=min(1, pin * 1.5) * (1 - pout ** 3))
 
+# ---------------------------------------------------------------- illustrated scenes (assets/story/01..08.jpg)
+STYLE = os.environ.get("STORY_STYLE", "anime")          # "anime" (illustrations) or "silhouette" (code-drawn)
+IMG_DIR = os.path.join(HERE, "assets", "story")
+USE_IMG = STYLE == "anime" and os.path.exists(os.path.join(IMG_DIR, "01.jpg"))
+_IMC = {}
+def cover(idx):
+    if idx not in _IMC:
+        im = Image.open(os.path.join(IMG_DIR, f"{idx:02d}.jpg")).convert("RGB")
+        s_ = max(W / im.width, H / im.height); im = im.resize((round(im.width * s_), round(im.height * s_)), Image.LANCZOS)
+        _IMC[idx] = im.crop(((im.width - W) // 2, (im.height - H) // 2, (im.width - W) // 2 + W, (im.height - H) // 2 + H))
+    return _IMC[idx]
+
+def kb(idx, t, s0, s1, z0, z1, fx=.5, fy=.4, dx=0, dy=0):
+    """Ken Burns: slow zoom/pan across an illustration."""
+    p = seg(t, s0, s1 + .3); p = p * p * (3 - 2 * p)
+    z = z0 + (z1 - z0) * p; cw, ch = W / z, H / z
+    cx = min(max(W * fx + dx * p, cw / 2), W - cw / 2); cy = min(max(H * fy + dy * p, ch / 2), H - ch / 2)
+    return cover(idx).crop((cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)).resize((W, H), Image.BICUBIC).convert("RGBA")
+
+random.seed(9)
+DUST = [(random.uniform(0, W), random.uniform(0, H), random.uniform(1.5, 4), random.uniform(8, 30), random.uniform(0, 6)) for _ in range(40)]
+VIGNETTE = Image.fromarray((np.clip((np.hypot(*(np.mgrid[0:H, 0:W] - np.array([H / 2, W / 2])[:, None, None]) /
+                                               np.array([H, W])[:, None, None] * 2) - .55) * 1.6, 0, 1) * 200).astype(np.uint8))
+def finish(img, t, warm=(255, 220, 170)):
+    d = ImageDraw.Draw(img)
+    for x, y, r, sp, ph in DUST:  # floating dust in the light
+        yy = (y - sp * t) % H; a = int(70 * (.5 + .5 * math.sin(t * 1.7 + ph)))
+        d.ellipse([x - r, yy - r, x + r, yy + r], fill=warm + (a,))
+    v = Image.new("RGBA", (W, H), (0, 0, 0, 255)); v.putalpha(VIGNETTE); img.alpha_composite(v)
+
+def anime_scene(img, t, k, s0, s1):
+    shake = (0, 0)
+    if k == "s1":
+        img = kb(1, t, s0, s1, 1.04, 1.16, .5, .36); finish(img, t)
+        bubble(img, 40, 880, "Hold dulu! Confirm naik \u2191", t, s0 + .9, side="right", name="Sifu VIP")
+        bubble(img, 40, 1050, "Jangan cut loss, sabar", t, s0 + 1.8, side="right", name="Sifu VIP")
+    elif k == "s2":
+        p = seg(t, s0, s0 + .45); z = 1.0 + .18 * ease(p) + .03 * seg(t, s0 + .45, s1)
+        img = kb(2, t, s0, s1, z, z, .5, .33)
+        img.alpha_composite(Image.new("RGBA", (W, H), (200, 0, 25, int(70 * (.6 + .4 * math.sin(t * 9))))))
+        finish(img, t, (255, 120, 120))
+        st_ = Image.new("RGBA", (680, 150), (0, 0, 0, 0)); d = ImageDraw.Draw(st_)
+        d.rounded_rectangle([5, 5, 675, 145], 20, outline=RED + (255,), width=8)
+        d.text((340, 75), "MARGIN CALL", font=font("Black", 86), fill=RED, anchor="mm")
+        p2 = seg(t, s0 + .9, s0 + 1.2)
+        if p2 > 0:
+            st_ = st_.rotate(-8, Image.BICUBIC, expand=True); sc = 1.6 - .6 * ease(p2)
+            st_ = st_.resize((int(st_.width * sc), int(st_.height * sc)), Image.BICUBIC)
+            mv.paste_alpha(img, st_, (W / 2 - st_.width / 2, 1180 - st_.height / 2), ease(p2))
+        if seg(t, s0 + .4, s0 + 2.0) < 1 and t > s0 + .4: shake = (int(9 * math.sin(t * 61)), int(7 * math.sin(t * 47)))
+    elif k == "s3":
+        img = kb(3, t, s0, s1, 1.05, 1.14, .5, .4, dx=-40); finish(img, t)
+        img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(70 * ease(seg(t, s0 + .2, s0 + .8))))))
+        msgs = [("VIP SIGNAL RM299/bulan", "chat", "Gold King Signals"), ("BUY GOLD NOW, confirm naik!", "chat", "Sifu Profit 100%"),
+                ("Slot terhad! Join cepat", "chat", "Forex Jutawan VIP"), ("Kumpulan ini telah dipadam", "system", None)]
+        for i, (txt, kind, nm) in enumerate(msgs):
+            bubble(img, 50, 720 + i * 165, txt, t, s0 + .3 + i * .9, side="left" if i % 2 == 0 else "right", kind=kind, name=nm)
+    elif k == "s4":
+        a = kb(4, t, s0, s1, 1.04, 1.14, .5, .4)
+        cf = ease(seg(t, s0 + 1.5, s0 + 2.1))
+        if cf > 0:
+            b = kb(5, t, s0 + 1.5, s1, 1.14, 1.02, .5, .38)
+            a = Image.blend(a, b, cf)
+        img = a; finish(img, t)
+        if cf > 0:  # a hint of light: the turn in the story
+            gl = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ImageDraw.Draw(gl).ellipse([300, 500, 900, 1100], fill=GOLD + (int(70 * cf),))
+            img.alpha_composite(gl.filter(ImageFilter.GaussianBlur(120)))
+    elif k == "s7":
+        img = kb(6, t, s0, s1, 1.04, 1.13, .5, .36); finish(img, t, GOLD_HI)
+        for i, (title, body) in enumerate([("Setup baru: GOLD SELL", "M15  \u2022  Entry, SL & TP siap dengan reason"),
+                                           ("Get ready: BITCOIN", "Harga hampir ke zon, setup mungkin datang"),
+                                           ("Amaran berita USD", "30 minit sebelum berita impak tinggi")]):
+            mv.notif_banner(img, 860 + i * 205, title, body, t, s0 + .5 + i * .55, 1 - seg(t, s1 - .3, s1))
+    elif k == "s8":
+        img = kb(7, t, s0, s1, 1.03, 1.12, .5, .42); finish(img, t)
+        band = Image.new("RGBA", (W, 520), (0, 0, 0, 0)); bd = ImageDraw.Draw(band)
+        for y in range(520): bd.line([(0, y), (W, y)], fill=(0, 0, 0, int(170 * (1 - y / 520))))
+        img.alpha_composite(band)
+        for i, (val, suf, lab) in enumerate([(5000, "+", "TRADER"), (38, "", "NEGARA")]):
+            st = s0 + .3 + i * .5; a = ease(seg(t, st, st + .4))
+            if a <= 0: continue
+            v = int(val * (1 - (1 - seg(t, st, st + 1.4)) ** 4))
+            ti = mv.text_img(f"{v:,}{suf if seg(t, st, st + 1.4) >= 1 else ''}", font("Black", 120), "gold")
+            li = mv.text_img(lab, font("Bold", 44), WHITE)
+            cx = 290 + i * 500
+            mv.paste_alpha(img, ti, (cx - ti.width / 2, 120), a); mv.paste_alpha(img, li, (cx - li.width / 2, 270), a)
+    else:  # s9: the illustration first, then it darkens under the end card
+        img = kb(8, t, s0, s1, 1.0, 1.1, .5, .36); finish(img, t)
+        dk = ease(seg(t, T["s9"][0] + .6, T["s9"][0] + 1.2))
+        img.alpha_composite(Image.new("RGBA", (W, H), (4, 6, 18, int(185 * dk))))
+        if dk > 0:
+            sp = dk
+            mv.logo3d(img, mv.TRAXA, W / 2, 420, 230, sp, 360 * (1 - sp) + 12 * math.sin(t * 1.3), glow=GOLD)
+            mv.ctext(img, 590, "TRAXA", font("Black", 130), "gold", sp, glow=GOLD)
+        endcard_details(img, t)
+    return img, shake
+
+def endcard_details(img, t):
+    p = seg(t, T["s9"][0] + 1.0, T["s9"][0] + 1.4); a2 = ease(p)
+    if a2 > 0:
+        bw, bh = 720, 220; box = [W // 2 - bw // 2, 800, W // 2 + bw // 2, 800 + bh]
+        g = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ImageDraw.Draw(g).rounded_rectangle(box, 50, fill=GOLD + (int(140 * a2),))
+        img.alpha_composite(g.filter(ImageFilter.GaussianBlur(40)))
+        m = Image.new("L", (bw, bh), 0); ImageDraw.Draw(m).rounded_rectangle([0, 0, bw - 1, bh - 1], 50, fill=int(255 * a2))
+        img.paste(mv.GOLD_GRAD.resize((bw, bh)), (box[0], box[1]), m)
+        ti = mv.text_img("ZIQFX", font("Black", 150), mv.BLACK); mv.paste_alpha(img, ti, (W / 2 - ti.width / 2, 910 - ti.height / 2), a2)
+        mv.shine(img, box, ((t - T["s9"][0]) % 1.6) / 1.0, 50)
+    mv.ctext(img, 1080, "traxatradingapp.com/?invite=ZIQFX", font("Bold", 42), WHITE, ease(seg(t, T["s9"][0] + 1.8, T["s9"][0] + 2.2)))
+    mv.ctext(img, 1150, "Link kat bio \u2191", font("SemiBold", 46), MUTED, ease(seg(t, T["s9"][0] + 2.2, T["s9"][0] + 2.6)))
+    mv.logo(img, mv.IFANG, W / 2 - 150, 1300, 150, ease(seg(t, T["s9"][1], T["s9"][1] + .4)))
+    mv.ctext(img, 1280, "t.me/iFangFx", font("SemiBold", 40), WHITE, ease(seg(t, T["s9"][1], T["s9"][1] + .4)), dx=80)
+
 # ---------------------------------------------------------------- frame
 def frame(n):
     t = n / FPS; k = scene_of(t); s0, s1 = SC_[k], scene_end(k)
     img = Image.new("RGBA", (W, H), (0, 0, 0, 255))
     shake = (0, 0)
-    if k in ("s1", "s2"):
+    if USE_IMG and k in ("s1", "s2", "s3", "s4", "s7", "s8", "s9"):
+        img, shake = anime_scene(img, t, k, s0, s1)
+    elif k in ("s1", "s2"):
         background(img, t)
         if k == "s2":
             p = seg(t, s0, s0 + 2.5)
