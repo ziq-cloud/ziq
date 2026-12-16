@@ -51,7 +51,7 @@ Setiap hari pukul **7:30 pagi (waktu Malaysia)**, `daily_motivation.py` hantar s
 
 **Uji:** tab Actions, pilih "Telegram daily trader motivation", tekan **Run workflow**.
 
-- **Masa post:** ubah `cron` dalam `.github/workflows/telegram-daily-motivation.yml` (UTC; 7:30 pagi MYT = `30 23 * * *`).
+- **Masa post:** GitHub biasanya mulakan jadual ~1 jam lewat, jadi cron utama ialah 6:30 pagi MYT (`30 22 * * *`) supaya post sampai lebih kurang 7:30. Cron kedua 7:30 pagi MYT (`30 23 * * *`) ialah cadangan: ia hanya post kalau run utama hari itu tak jalan (tanda disimpan dalam Actions cache `motivation-sent-<tarikh>`). Run workflow manual sentiasa post.
 - **Tema / ayat simpanan:** ubah `THEMES` dan `FALLBACK_QUOTES` dalam `daily_motivation.py`.
 - **Lihat tanpa hantar:** `python telegram_bot/daily_motivation.py --dry-run --offline`
 
