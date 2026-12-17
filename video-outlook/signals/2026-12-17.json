@@ -1,0 +1,17 @@
+{
+ "day": "2026-12-17",
+ "signals": [
+  {
+   "skipped": true,
+   "why": "risk 16.4 / TP1 3661.0",
+   "at": "2026-12-17 07:30:00",
+   "setup": "Z2 SELL confirmation 3670\u20133675"
+  },
+  {
+   "skipped": true,
+   "why": "risk 11.5 / TP1 3649.0",
+   "at": "2026-12-17 08:45:00",
+   "setup": "Z1 SELL confirmation 3656\u20133661"
+  }
+ ]
+}
