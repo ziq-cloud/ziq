@@ -2,20 +2,44 @@ name: Telegram daily trader motivation
 
 on:
   schedule:
-    - cron: "30 23 * * *" # 7:30 pagi waktu Malaysia (UTC+8), setiap hari
+    # GitHub biasanya mulakan jadual ~1 jam lewat (run sebenar 8:22-8:37 pagi untuk cron 7:30).
+    # Cron utama 6:30 pagi MYT supaya post sampai lebih kurang 7:30 pagi.
+    - cron: "30 22 * * *"
+    # Cadangan 7:30 pagi MYT: hanya post kalau run utama hari ini tak jalan (GitHub kadang skip).
+    - cron: "30 23 * * *"
   workflow_dispatch: {}
+
+# Elak dua run serentak hantar post yang sama
+concurrency:
+  group: daily-motivation
+  cancel-in-progress: false
 
 jobs:
   post:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - id: day
+        run: echo "date=$(TZ=Asia/Kuala_Lumpur date +%F)" >> "$GITHUB_OUTPUT"
+      # Tanda "dah post hari ini" supaya jadual cadangan tak post kali kedua
+      - id: sent
+        uses: actions/cache/restore@v4
+        with:
+          path: motivation_sent
+          key: motivation-sent-${{ steps.day.outputs.date }}
+          lookup-only: true
+      - if: steps.sent.outputs.cache-hit == 'true' && github.event_name == 'schedule'
+        run: echo "Post hari ini dah dihantar, langkau."
+      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        uses: actions/checkout@v4
+      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install "anthropic>=2.14,<3"
-      - run: python telegram_bot/daily_motivation.py
+      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        run: pip install "anthropic>=2.14,<3"
+      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+        run: python telegram_bot/daily_motivation.py
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -24,3 +48,10 @@ jobs:
           # Lebih dari satu channel: pisahkan dengan koma, atau guna variable _2.
           TELEGRAM_MOTIVATION_CHAT_ID: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID || secrets.TELEGRAM_MOTIVATION_CHAT_ID }}
           TELEGRAM_MOTIVATION_CHAT_ID_2: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID_2 || secrets.TELEGRAM_MOTIVATION_CHAT_ID_2 }}
+      - if: steps.sent.outputs.cache-hit != 'true'
+        run: mkdir -p motivation_sent && date -u > motivation_sent/at.txt
+      - if: steps.sent.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: motivation_sent
+          key: motivation-sent-${{ steps.day.outputs.date }}
