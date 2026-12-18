@@ -257,6 +257,46 @@ def kb(idx, t, s0, s1, z0, z1, fx=.5, fy=.4, dx=0, dy=0):
     cx = min(max(W * fx + dx * p, cw / 2), W - cw / 2); cy = min(max(H * fy + dy * p, ch / 2), H - ch / 2)
     return cover(idx).crop((cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)).resize((W, H), Image.BICUBIC).convert("RGBA")
 
+# ---- 2.5D: person layer moves separately from the background plate (assets/story/layers, see prep_layers.py)
+LAYER_DIR = os.path.join(IMG_DIR, "layers")
+USE_LAYERS = USE_IMG and os.path.exists(os.path.join(LAYER_DIR, "01_fg.png")) and os.environ.get("MOTION", "1") != "0"
+_LC = {}
+def layers(idx):
+    if idx not in _LC:
+        def cov(im):
+            s_ = max(W / im.width, H / im.height); im = im.resize((round(im.width * s_), round(im.height * s_)), Image.LANCZOS)
+            return im.crop(((im.width - W) // 2, (im.height - H) // 2, (im.width - W) // 2 + W, (im.height - H) // 2 + H))
+        bg = cov(Image.open(os.path.join(LAYER_DIR, f"{idx:02d}_bg.jpg")).convert("RGB")).convert("RGBA")
+        fg = cov(Image.open(os.path.join(LAYER_DIR, f"{idx:02d}_fg.png")).convert("RGBA"))
+        a = np.array(fg.getchannel("A")); ys, xs = np.where(a > 128)
+        anchor = (float(np.median(xs)), float(ys.max()))           # pivot at the bottom-centre of the person
+        _LC[idx] = (bg, fg, anchor)
+    return _LC[idx]
+
+# per-scene motion: (breath amplitude, sway degrees, sway speed, extra lean)
+MOTION = {1: (.010, .9, .9, 0), 2: (.018, 1.6, 2.4, 0), 3: (.010, .8, .8, 0), 4: (.016, .5, .5, 0),
+          5: (.012, .9, .9, 0), 6: (.012, 1.3, 1.3, 0), 7: (.012, 1.0, 1.6, 0), 8: (.010, 1.1, 1.0, 0)}
+def kb25(idx, t, s0, s1, z0, z1, fx=.5, fy=.4, dx=0, dy=0):
+    """Ken Burns with depth: background plate drifts one way, the person (breathing, swaying) the other."""
+    if not USE_LAYERS: return kb(idx, t, s0, s1, z0, z1, fx, fy, dx, dy)
+    bg, fg, (ax, ay) = layers(idx)
+    br, sw, sp, _ = MOTION.get(idx, (.01, .8, 1, 0))
+    p = seg(t, s0, s1 + .3); p = p * p * (3 - 2 * p); z = z0 + (z1 - z0) * p
+    # person life: breathing (vertical stretch from the waist down) + gentle sway around the pivot
+    sy = 1 + br * math.sin(2 * math.pi * t / (3.0 / max(sp, .3)) + idx)
+    th = math.radians(sw * math.sin(2 * math.pi * t * sp / 4.0 + idx * 1.3))
+    c, s_ = math.cos(th), math.sin(th)
+    M = (c, s_, 0, -s_ / sy, c / sy, 0)
+    M = (M[0], M[1], ax - M[0] * ax - M[1] * ay, M[3], M[4], ay - M[3] * ax - M[4] * ay)
+    fg2 = fg.transform((W, H), Image.AFFINE, M, Image.BICUBIC)
+    def cam(layer, zz, ox):
+        cw, ch = W / zz, H / zz
+        cx = min(max(W * fx + dx * p + ox, cw / 2), W - cw / 2); cy = min(max(H * fy + dy * p, ch / 2), H - ch / 2)
+        return layer.crop((cx - cw / 2, cy - ch / 2, cx + cw / 2, cy + ch / 2)).resize((W, H), Image.BICUBIC)
+    out = cam(bg, z * .985, 18 * (p - .5))            # background: slightly wider, drifts right
+    out.alpha_composite(cam(fg2, z * 1.01, -14 * (p - .5)))  # person: slightly closer, drifts left
+    return out
+
 random.seed(9)
 DUST = [(random.uniform(0, W), random.uniform(0, H), random.uniform(1.5, 4), random.uniform(8, 30), random.uniform(0, 6)) for _ in range(40)]
 VIGNETTE = Image.fromarray((np.clip((np.hypot(*(np.mgrid[0:H, 0:W] - np.array([H / 2, W / 2])[:, None, None]) /
@@ -271,12 +311,12 @@ def finish(img, t, warm=(255, 220, 170)):
 def anime_scene(img, t, k, s0, s1):
     shake = (0, 0)
     if k == "s1":
-        img = kb(1, t, s0, s1, 1.04, 1.16, .5, .36); finish(img, t)
+        img = kb25(1, t, s0, s1, 1.04, 1.16, .5, .36); finish(img, t)
         bubble(img, 40, 880, "Hold dulu! Confirm naik \u2191", t, s0 + .9, side="right", name="Sifu VIP")
         bubble(img, 40, 1050, "Jangan cut loss, sabar", t, s0 + 1.8, side="right", name="Sifu VIP")
     elif k == "s2":
         p = seg(t, s0, s0 + .45); z = 1.0 + .18 * ease(p) + .03 * seg(t, s0 + .45, s1)
-        img = kb(2, t, s0, s1, z, z, .5, .33)
+        img = kb25(2, t, s0, s1, z, z, .5, .33)
         img.alpha_composite(Image.new("RGBA", (W, H), (200, 0, 25, int(70 * (.6 + .4 * math.sin(t * 9))))))
         finish(img, t, (255, 120, 120))
         st_ = Image.new("RGBA", (680, 150), (0, 0, 0, 0)); d = ImageDraw.Draw(st_)
@@ -289,30 +329,30 @@ def anime_scene(img, t, k, s0, s1):
             mv.paste_alpha(img, st_, (W / 2 - st_.width / 2, 1180 - st_.height / 2), ease(p2))
         if seg(t, s0 + .4, s0 + 2.0) < 1 and t > s0 + .4: shake = (int(9 * math.sin(t * 61)), int(7 * math.sin(t * 47)))
     elif k == "s3":
-        img = kb(3, t, s0, s1, 1.05, 1.14, .5, .4, dx=-40); finish(img, t)
+        img = kb25(3, t, s0, s1, 1.05, 1.14, .5, .4, dx=-40); finish(img, t)
         img.alpha_composite(Image.new("RGBA", (W, H), (0, 0, 0, int(70 * ease(seg(t, s0 + .2, s0 + .8))))))
         msgs = [("VIP SIGNAL RM299/bulan", "chat", "Gold King Signals"), ("BUY GOLD NOW, confirm naik!", "chat", "Sifu Profit 100%"),
                 ("Slot terhad! Join cepat", "chat", "Forex Jutawan VIP"), ("Kumpulan ini telah dipadam", "system", None)]
         for i, (txt, kind, nm) in enumerate(msgs):
             bubble(img, 50, 720 + i * 165, txt, t, s0 + .3 + i * .9, side="left" if i % 2 == 0 else "right", kind=kind, name=nm)
     elif k == "s4":
-        a = kb(4, t, s0, s1, 1.04, 1.14, .5, .4)
+        a = kb25(4, t, s0, s1, 1.04, 1.14, .5, .4)
         cf = ease(seg(t, s0 + 1.5, s0 + 2.1))
         if cf > 0:
-            b = kb(5, t, s0 + 1.5, s1, 1.14, 1.02, .5, .38)
+            b = kb25(5, t, s0 + 1.5, s1, 1.14, 1.02, .5, .38)
             a = Image.blend(a, b, cf)
         img = a; finish(img, t)
         if cf > 0:  # a hint of light: the turn in the story
             gl = Image.new("RGBA", (W, H), (0, 0, 0, 0)); ImageDraw.Draw(gl).ellipse([300, 500, 900, 1100], fill=GOLD + (int(70 * cf),))
             img.alpha_composite(gl.filter(ImageFilter.GaussianBlur(120)))
     elif k == "s7":
-        img = kb(6, t, s0, s1, 1.04, 1.13, .5, .36); finish(img, t, GOLD_HI)
+        img = kb25(6, t, s0, s1, 1.04, 1.13, .5, .36); finish(img, t, GOLD_HI)
         for i, (title, body) in enumerate([("Setup baru: GOLD SELL", "M15  \u2022  Entry, SL & TP siap dengan reason"),
                                            ("Get ready: BITCOIN", "Harga hampir ke zon, setup mungkin datang"),
                                            ("Amaran berita USD", "30 minit sebelum berita impak tinggi")]):
             mv.notif_banner(img, 860 + i * 205, title, body, t, s0 + .5 + i * .55, 1 - seg(t, s1 - .3, s1))
     elif k == "s8":
-        img = kb(7, t, s0, s1, 1.03, 1.12, .5, .42); finish(img, t)
+        img = kb25(7, t, s0, s1, 1.03, 1.12, .5, .42); finish(img, t)
         band = Image.new("RGBA", (W, 520), (0, 0, 0, 0)); bd = ImageDraw.Draw(band)
         for y in range(520): bd.line([(0, y), (W, y)], fill=(0, 0, 0, int(170 * (1 - y / 520))))
         img.alpha_composite(band)
@@ -325,7 +365,7 @@ def anime_scene(img, t, k, s0, s1):
             cx = 290 + i * 500
             mv.paste_alpha(img, ti, (cx - ti.width / 2, 120), a); mv.paste_alpha(img, li, (cx - li.width / 2, 270), a)
     else:  # s9: the illustration first, then it darkens under the end card
-        img = kb(8, t, s0, s1, 1.0, 1.1, .5, .36); finish(img, t)
+        img = kb25(8, t, s0, s1, 1.0, 1.1, .5, .36); finish(img, t)
         dk = ease(seg(t, T["s9"][0] + .6, T["s9"][0] + 1.2))
         img.alpha_composite(Image.new("RGBA", (W, H), (4, 6, 18, int(185 * dk))))
         if dk > 0:
