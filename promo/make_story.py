@@ -28,7 +28,7 @@ LINES = [  # key, voice line, subtitle line 1 (white), subtitle line 2 (gold ita
     ("s6", "Setiap setup ada reason, terus nampak kat chart.", "Setiap setup ada reason,", "terus nampak kat chart."),
     ("s7", "Notifikasi masuk terus phone, siap amaran berita.", "Notifikasi masuk terus phone,", "siap amaran berita."),
     ("s8", "Dah lebih lima ribu trader guna. Tak payah teka-teka lagi.", "5,000+ trader dah guna.", "Tak payah teka-teka lagi."),
-    ("s9", "Cuba TRAXA. Guna kod, Z, I, Q, F, X. Link kat bio.", "Cuba TRAXA, guna kod", "ZIQFX — link kat bio."),
+    ("s9", "Cuba TRAXA. Guna kod, i-Fang F X. Link kat bio.", "Cuba TRAXA, guna kod", "IFANGFX — link kat bio."),
     ("risk", "Trading ada risiko. Tiada jaminan untung.", "Trading ada risiko.", "Tiada jaminan untung."),
 ]
 VDIR = os.path.join(HERE, "voice", VOICE)
@@ -383,9 +383,9 @@ def endcard_details(img, t):
         img.alpha_composite(g.filter(ImageFilter.GaussianBlur(40)))
         m = Image.new("L", (bw, bh), 0); ImageDraw.Draw(m).rounded_rectangle([0, 0, bw - 1, bh - 1], 50, fill=int(255 * a2))
         img.paste(mv.GOLD_GRAD.resize((bw, bh)), (box[0], box[1]), m)
-        ti = mv.text_img("ZIQFX", font("Black", 150), mv.BLACK); mv.paste_alpha(img, ti, (W / 2 - ti.width / 2, 910 - ti.height / 2), a2)
+        ti = mv.text_img("IFANGFX", font("Black", 128), mv.BLACK); mv.paste_alpha(img, ti, (W / 2 - ti.width / 2, 910 - ti.height / 2), a2)
         mv.shine(img, box, ((t - T["s9"][0]) % 1.6) / 1.0, 50)
-    mv.ctext(img, 1080, "traxatradingapp.com/?invite=ZIQFX", font("Bold", 42), WHITE, ease(seg(t, T["s9"][0] + 1.8, T["s9"][0] + 2.2)))
+    mv.ctext(img, 1080, "traxatradingapp.com/?ref=IFANGFX", font("Bold", 42), WHITE, ease(seg(t, T["s9"][0] + 1.8, T["s9"][0] + 2.2)))
     mv.ctext(img, 1150, "Link kat bio \u2191", font("SemiBold", 46), MUTED, ease(seg(t, T["s9"][0] + 2.2, T["s9"][0] + 2.6)))
     mv.logo(img, mv.IFANG, W / 2 - 150, 1300, 150, ease(seg(t, T["s9"][1], T["s9"][1] + .4)))
     mv.ctext(img, 1280, "t.me/iFangFx", font("SemiBold", 40), WHITE, ease(seg(t, T["s9"][1], T["s9"][1] + .4)), dx=80)
@@ -490,9 +490,9 @@ def frame(n):
             img.alpha_composite(g.filter(ImageFilter.GaussianBlur(40)))
             m = Image.new("L", (bw, bh), 0); ImageDraw.Draw(m).rounded_rectangle([0, 0, bw - 1, bh - 1], 50, fill=int(255 * a2))
             img.paste(mv.GOLD_GRAD.resize((bw, bh)), (box[0], box[1]), m)
-            ti = mv.text_img("ZIQFX", font("Black", 150), mv.BLACK); mv.paste_alpha(img, ti, (W / 2 - ti.width / 2, 910 - ti.height / 2), a2)
+            ti = mv.text_img("IFANGFX", font("Black", 128), mv.BLACK); mv.paste_alpha(img, ti, (W / 2 - ti.width / 2, 910 - ti.height / 2), a2)
             mv.shine(img, box, ((t - T["s9"][0]) % 1.6) / 1.0, 50)
-        mv.ctext(img, 1080, "traxatradingapp.com/?invite=ZIQFX", font("Bold", 42), WHITE, ease(seg(t, T["s9"][0] + 1.8, T["s9"][0] + 2.2)))
+        mv.ctext(img, 1080, "traxatradingapp.com/?ref=IFANGFX", font("Bold", 42), WHITE, ease(seg(t, T["s9"][0] + 1.8, T["s9"][0] + 2.2)))
         mv.ctext(img, 1150, "Link kat bio ↑", font("SemiBold", 46), MUTED, ease(seg(t, T["s9"][0] + 2.2, T["s9"][0] + 2.6)))
         mv.logo(img, mv.IFANG, W / 2 - 150, 1300, 150, ease(seg(t, T["s9"][1], T["s9"][1] + .4)))
         mv.ctext(img, 1280, "t.me/iFangFx", font("SemiBold", 40), WHITE, ease(seg(t, T["s9"][1], T["s9"][1] + .4)), dx=80)
