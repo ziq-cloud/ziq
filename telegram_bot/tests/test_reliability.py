@@ -80,8 +80,11 @@ def _sig(key, tf, time, entry=100.0, sl=99.0):
             "entry": entry, "sl": sl, "number": 1}
 
 
-def _res(key, r):
-    return {"type": "live_result", "key": key, "r": r}
+def _res(key, r, events=None):
+    row = {"type": "live_result", "key": key, "r": r}
+    if events is not None:
+        row["events"] = [[k, 0.0] for k in events]
+    return row
 
 
 def test_weekly_stats_counts_win_loss_open_and_pips():
@@ -97,12 +100,32 @@ def test_weekly_stats_counts_win_loss_open_and_pips():
     st = A.weekly_stats(rows, {"open": [{"key": "d"}]}, now)
     assert (st["total"], st["win"], st["loss"], st["open"]) == (4, 2, 1, 1)
     assert st["pips"] == 20 - 10 + 2 and st["r"] == 1.25
-    assert st["by_tf"]["H1"] == {"total": 2, "win": 1, "loss": 1, "open": 0, "pips": -8}
+    assert st["by_tf"]["H1"] == {"total": 2, "win": 1, "loss": 1, "open": 0, "pips": -8, "tp1": 1, "tp1_base": 2}
     text = A.format_weekly_report(st)
     for word in ("LAPORAN MINGGUAN", "Total signal: <b>4</b>", "Win: 2", "Loss: 1", "Masih open: 1", "67%",
                  "+12 pips", "M5: 1 signal", "Spread"):
         assert word in text, word
     assert A.visible_len(text) < 4096
+
+
+def test_weekly_stats_tp1_hit_rate():
+    now = dt.datetime(2026, 12, 26, 2, 13, tzinfo=UTC)
+    rows = [
+        _sig("a", "M5", "2026-12-21 08:00"), _res("a", 2.0, ["TP1", "TP2", "TP3", "LOCK2"]),
+        _sig("b", "H1", "2026-12-22 09:00"), _res("b", -1.0, ["SL"]),
+        _sig("c", "H1", "2026-12-23 09:00"), _res("c", 0.25, ["TP1", "BE"]),
+        _sig("e", "M5", "2026-12-23 10:00"), _res("e", 0.4, ["EXPIRE"]),  # untung tapi TP1 tak kena
+        _sig("f", "H1", "2026-12-23 11:00"), _res("f", 0.25),  # rekod lama tanpa events: guna r > 0
+        _sig("d", "H4", "2026-12-24 09:00"),  # open, TP1 dah kena
+        _sig("g", "H4", "2026-12-24 10:00"),  # open, belum kena apa-apa: tak dikira
+    ]
+    state = {"open": [{"key": "d", "stage": 1}, {"key": "g", "stage": 0}]}
+    st = A.weekly_stats(rows, state, now)
+    assert (st["tp1"], st["tp1_base"]) == (4, 6)
+    assert st["by_tf"]["H1"]["tp1"] == 2
+    text = A.format_weekly_report(st)
+    assert "TP1 hit: <b>67%</b> (4/6)" in text
+    assert "H1: 3 signal" in text and "TP1 2/3" in text
 
 
 def test_weekly_report_empty_week():
