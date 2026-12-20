@@ -1,0 +1,52 @@
+name: Telegram news alert
+
+# Pencetus UTAMA: cron-job.org panggil workflow_dispatch setiap 15 minit (lihat README).
+# Jadual GitHub di bawah cadangan sahaja (selalu lewat); amaran hanya dihantar bila news
+# akan keluar dalam 8 hingga 31 minit, dan setiap news sekali sahaja.
+on:
+  schedule:
+    - cron: "*/15 * * * 1-5"
+  workflow_dispatch: {}
+
+concurrency:
+  group: news-alert
+  cancel-in-progress: false
+
+jobs:
+  alert:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Senarai news yang dah diberi amaran supaya tak berulang
+      - uses: actions/cache/restore@v4
+        with:
+          path: news_alert_state
+          key: news-alert-state-${{ github.run_id }}
+          restore-keys: news-alert-state-
+      - id: run
+        run: python telegram_bot/news_alert.py
+        env:
+          NEWS_ALERT_STATE_FILE: news_alert_state/sent.json
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          NEWS_ALERT_CHAT_ID: ${{ vars.NEWS_ALERT_CHAT_ID }}
+          NEWS_ALERT_CURRENCIES: ${{ vars.NEWS_ALERT_CURRENCIES || 'USD' }}
+          TELEGRAM_MOTIVATION_CHAT_ID: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID || secrets.TELEGRAM_MOTIVATION_CHAT_ID }}
+          TELEGRAM_MOTIVATION_CHAT_ID_2: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID_2 || secrets.TELEGRAM_MOTIVATION_CHAT_ID_2 }}
+      - if: always() && steps.run.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: news_alert_state
+          key: news-alert-state-${{ github.run_id }}
+      - if: failure()
+        run: |
+          [ -z "$ADMIN" ] && { echo "TELEGRAM_ADMIN_CHAT_ID tiada, tiada amaran"; exit 0; }
+          curl -sS --max-time 20 -o /dev/null "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${ADMIN}" \
+            --data-urlencode "text=⚠️ News alert GAGAL. Semak: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN: ${{ vars.TELEGRAM_ADMIN_CHAT_ID || secrets.TELEGRAM_ADMIN_CHAT_ID }}

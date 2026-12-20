@@ -1,0 +1,146 @@
+import datetime as dt
+import io
+import json
+import sys
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import auto_signal as A  # noqa: E402
+import market_status  # noqa: E402
+
+UTC = dt.timezone.utc
+
+
+class Resp(io.BytesIO):
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def ok(message_id=5):
+    return Resp(json.dumps({"ok": True, "result": {"message_id": message_id}}).encode())
+
+
+# ---------------------------------------------------------------- retry Telegram
+
+
+def test_send_message_retries_on_connection_reset(monkeypatch):
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+    calls = []
+
+    def fake(req, timeout):
+        calls.append(1)
+        if len(calls) < 3:
+            raise urllib.error.URLError(ConnectionResetError(104, "Connection reset by peer"))
+        return ok(42)
+
+    with mock.patch.object(A.urllib.request, "urlopen", side_effect=fake):
+        assert A.send_message("t", "c", "hi") == 42
+    assert len(calls) == 3
+
+
+def test_send_message_gives_up_after_retries(monkeypatch):
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+    with mock.patch.object(A.urllib.request, "urlopen", side_effect=TimeoutError("timed out")) as m:
+        with pytest.raises(TimeoutError):
+            A.send_message("t", "c", "hi")
+    assert m.call_count == len(A.TELEGRAM_RETRY_DELAYS) + 1
+
+
+def test_no_retry_when_telegram_rejects_request(monkeypatch):
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+    err = urllib.error.HTTPError("u", 400, "Bad Request", {}, io.BytesIO(b"{}"))
+    with mock.patch.object(A.urllib.request, "urlopen", side_effect=err) as m:
+        with pytest.raises(urllib.error.HTTPError):
+            A.send_message("t", "c", "hi")
+    assert m.call_count == 1
+
+
+def test_send_photo_retries(monkeypatch, tmp_path):
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+    img = tmp_path / "c.png"
+    img.write_bytes(b"png")
+    seq = [urllib.error.URLError("reset"), ok(9)]
+    with mock.patch.object(A.urllib.request, "urlopen", side_effect=lambda r, timeout: (
+            (_ for _ in ()).throw(seq.pop(0)) if isinstance(seq[0], Exception) else seq.pop(0))):
+        assert A.send_photo("t", "c", img, "cap") == 9
+
+
+# ---------------------------------------------------------------- laporan mingguan
+
+
+def _sig(key, tf, time, entry=100.0, sl=99.0):
+    return {"type": "live_signal", "key": key, "symbol": "XAU/USD", "tf": tf, "side": "BUY", "time": time,
+            "entry": entry, "sl": sl, "number": 1}
+
+
+def _res(key, r):
+    return {"type": "live_result", "key": key, "r": r}
+
+
+def test_weekly_stats_counts_win_loss_open_and_pips():
+    now = dt.datetime(2026, 12, 26, 2, 13, tzinfo=UTC)
+    rows = [
+        _sig("a", "M5", "2026-12-21 08:00"), _res("a", 2.0),  # SL 10 pips -> +20 pips
+        _sig("b", "H1", "2026-12-22 09:00"), _res("b", -1.0),  # -10 pips
+        _sig("c", "H1", "2026-12-23 09:00"), _res("c", 0.25),
+        _sig("d", "H4", "2026-12-24 09:00"),  # masih open
+        _sig("old", "M5", "2026-12-10 09:00"), _res("old", 2.0),  # luar tempoh
+        {"type": "engine_eval", "key": "x"},
+    ]
+    st = A.weekly_stats(rows, {"open": [{"key": "d"}]}, now)
+    assert (st["total"], st["win"], st["loss"], st["open"]) == (4, 2, 1, 1)
+    assert st["pips"] == 20 - 10 + 2 and st["r"] == 1.25
+    assert st["by_tf"]["H1"] == {"total": 2, "win": 1, "loss": 1, "open": 0, "pips": -8}
+    text = A.format_weekly_report(st)
+    for word in ("LAPORAN MINGGUAN", "Total signal: <b>4</b>", "Win: 2", "Loss: 1", "Masih open: 1", "67%",
+                 "+12 pips", "M5: 1 signal", "Spread"):
+        assert word in text, word
+    assert A.visible_len(text) < 4096
+
+
+def test_weekly_report_empty_week():
+    st = A.weekly_stats([], {}, dt.datetime(2026, 12, 26, tzinfo=UTC))
+    text = A.format_weekly_report(st)
+    assert "Total signal: <b>0</b>" in text and "Tiada setup" in text
+
+
+def test_weekly_report_cli_sends_to_group(tmp_path, monkeypatch):
+    state = tmp_path / "state.json"
+    state.write_text(json.dumps({"sent": [], "open": []}))
+    (tmp_path / "history.jsonl").write_text(json.dumps(_sig("a", "M5", "2026-12-21 08:00")) + "\nrosak\n")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1:x")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    sent = []
+    with mock.patch.object(A, "send_message", side_effect=lambda tok, chat, text, *a, **k: sent.append((chat, text))):
+        assert A.weekly_report(state, dry_run=False, now=dt.datetime(2026, 12, 26, 2, tzinfo=UTC)) == 0
+    assert sent and sent[0][0] == "-100" and "Total signal: <b>1</b>" in sent[0][1]
+
+
+def test_record_signal_written_on_send():
+    A._history.clear()
+    s = A.Signal(symbol="XAU/USD", side="SELL", time="2026-12-21 08:00", entry=2000, sl=2010, tp1=1990, tp2=1980,
+                 grade="A", pattern="", confluences=[], tp3=1970, tf="H1", strategy="SR")
+    A.record_signal(s, 7)
+    row = A._history.pop()
+    assert row["type"] == "live_signal" and row["key"] == A.signal_key(s) and row["number"] == 7
+
+
+# ---------------------------------------------------------------- status market (workflow 24/5)
+
+
+@pytest.mark.parametrize("when,within,expected", [
+    (dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC), 0, True),  # Isnin
+    (dt.datetime(2026, 12, 25, 21, 30, tzinfo=UTC), 60, False),  # Jumaat selepas tutup
+    (dt.datetime(2026, 12, 20, 12, 0, tzinfo=UTC), 60, False),  # Ahad tengah hari
+    (dt.datetime(2026, 12, 20, 21, 10, tzinfo=UTC), 60, True),  # Ahad, buka dalam < 60 minit
+    (dt.datetime(2026, 12, 23, 21, 30, tzinfo=UTC), 0, True),  # rollover harian, market masih buka
+])
+def test_market_status(when, within, expected):
+    assert market_status.open_soon(when, within) is expected

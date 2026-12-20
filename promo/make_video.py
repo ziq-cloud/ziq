@@ -10,8 +10,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "out"); FR = os.path.join(OUT, "frames")
 os.makedirs(FR, exist_ok=True)
 
-CODE = "ZIQFX"
-LINK = "traxatradingapp.com/?invite=ZIQFX"
+CODE = "IFANGFX"
+LINK = "traxatradingapp.com/?ref=IFANGFX"
 FD = "/usr/share/fonts/opentype/inter/"
 _fc = {}
 def font(w, s):
@@ -213,7 +213,7 @@ EN = {
     "Daftar sekarang": "Sign up now", "guna kod jemputan saya": "with my invite code", "Link pendaftaran:": "Sign-up link:",
     "Link ada di bio / pinned \u2191": "Link in bio / pinned \u2191",
     "Join channel Telegram": "Join our Telegram channel", "Follow untuk tips & update trading": "Follow for tips & trading updates",
-    "Kod jemputan: ZIQFX": "Invite code: ZIQFX",
+    "Kod jemputan: IFANGFX": "Invite code: IFANGFX",
     "Trading melibatkan risiko. Hanya labur apa yang": "Trading involves risk. Only trade what you can",
     "anda sanggup rugi. Bukan nasihat kewangan.": "afford to lose. Not financial advice.",
 }
@@ -232,7 +232,7 @@ LINES = [
     ("p5", "Ada juga kelas edukasi, dari market structure sampai breakout."),
     ("proof", "Baru tiga minggu dilancarkan, dah lebih lima ribu trader dari tiga puluh lapan negara, dengan lebih tiga ratus feedback."),
     ("cta1", "Daftar sekarang, guna kod jemputan saya."),
-    ("code", "Z, I, Q, F, X."),
+    ("code", "i-Fang F X."),
     ("cta2", "Link pendaftaran ada di bio dan pinned."),
     ("outro", "Join channel Telegram, i-Fang F X, untuk tips dan update trading."),
     ("risk", "Ingat, trading ada risiko. Labur dengan bijak."),
@@ -250,7 +250,7 @@ if LANG == "en":
         ("p5", "Plus education lessons, from market structure to breakouts."),
         ("proof", "Just three weeks since launch: over five thousand traders, thirty-eight countries, and more than three hundred feedback posts."),
         ("cta1", "Sign up now with my invite code."),
-        ("code", "Z. I. Q. F. X."),
+        ("code", "i-Fang F X."),
         ("cta2", "The sign-up link is in my bio and pinned."),
         ("outro", "Join the i-Fang F X Telegram channel for tips and trading updates."),
         ("risk", "Remember, trading involves risk. Trade responsibly."),
@@ -266,7 +266,7 @@ if AD:
         ("p5", "And learn the basics with built-in lessons."),
         ("proof", "Over five thousand traders from thirty-eight countries have joined."),
         ("cta1", "Sign up with invite code"),
-        ("code", "Z. I. Q. F. X."),
+        ("code", "i-Fang F X."),
         ("cta2", "Tap the button below to get started."),
         ("outro", "Trading involves significant risk of loss."),
         ("risk", "This is not financial advice."),
@@ -512,7 +512,7 @@ def notif_banner(img, y, title, body, t, t0, out):
            ry=4 * math.sin(t * 1.1 + y / 200), scale=0.75 + 0.25 * q, a=a)
 
 # ---------- TikTok-style word-by-word captions ----------
-CAP_FIX = {"Z. I. Q. F. X.": "ZIQFX", "Z, I, Q, F, X.": "ZIQFX", "i-Fang F X": "iFANG FX"}
+CAP_FIX = {"i-Fang F X.": "IFANGFX", "i-Fang F X": "iFANG FX"}
 def _caption_chunks():
     chunks = []
     for key, text in LINES:
@@ -649,7 +649,7 @@ def frame(n):
             img.alpha_composite(g.filter(ImageFilter.GaussianBlur(40)))
             m = Image.new("L", (bw, bh), 0); ImageDraw.Draw(m).rounded_rectangle([0, 0, bw - 1, bh - 1], 54, fill=int(255 * a2))
             img.paste(GOLD_GRAD.resize((bw, bh)), (box[0], box[1]), m)
-            fnt = font("Black", max(8, int(180 * pulse)))
+            fnt = font("Black", max(8, int(150 * pulse)))
             slots = [text_img(ch, fnt, BLACK) for ch in CODE]
             tw = sum(sl.width for sl in slots); hh = max(sl.height for sl in slots)
             x = cx - tw / 2; fr = int(t * FPS)
@@ -677,7 +677,7 @@ def frame(n):
         sp = ease(seg(t, S5, S5 + 1.0))
         logo3d(img, TRAXA, W / 2, 420, 220, min(1, sp * 3), 360 * (1 - sp) + 12 * math.sin(t * 1.3), glow=GOLD)
         ctext(img, 590, "TRAXA", font("Black", 120), "gold", sp, glow=GOLD)
-        ctext(img, 760, "Invite code: ZIQFX", font("Bold", 60), WHITE, ease(seg(t, S5 + .3, S5 + .8)))
+        ctext(img, 760, "Invite code: IFANGFX", font("Bold", 60), WHITE, ease(seg(t, S5 + .3, S5 + .8)))
         a = ease(seg(t, S5 + .5, S5 + 1.0))
         if a > 0:
             lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -703,7 +703,7 @@ def frame(n):
             img.alpha_composite(lay)
         ctext(img, 1212, "t.me/iFangFx", font("Black", 72), WHITE, a)
         ctext(img, 1400, "Follow untuk tips & update trading", font("Medium", 48), MUTED, ease(seg(t, at("outro", 1.6), at("outro", 2.1))))
-        ctext(img, 1480, "Kod jemputan: ZIQFX", font("Bold", 56), "gold", ease(seg(t, at("risk") - .2, at("risk", .3))))
+        ctext(img, 1480, "Kod jemputan: IFANGFX", font("Bold", 56), "gold", ease(seg(t, at("risk") - .2, at("risk", .3))))
 
     # --- zoom punch on each kick ---
     past = [k for k in KICKS if 0 <= t - k < .35]

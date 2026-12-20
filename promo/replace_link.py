@@ -12,8 +12,8 @@ from PIL import Image, ImageDraw, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "assets/wild_trader_promo_BM.mp4")
-DST = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "wild_trader_promo_BM_ZIQFX.mp4")
-NEW_URL = "traxatradingapp.com/?invite=ZIQFX"
+DST = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "wild_trader_promo_BM_IFANGFX.mp4")
+NEW_URL = "traxatradingapp.com/?ref=IFANGFX"
 W, H, FPS = 1080, 1920, 30
 END_START = 57.5                      # end card begins here
 
