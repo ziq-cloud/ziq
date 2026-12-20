@@ -1,8 +1,10 @@
 name: Telegram daily forex education
 
+# Jadual auto dimatikan (tiada TELEGRAM_CHAT_ID). Untuk hidupkan semula,
+# set secret TELEGRAM_CHAT_ID dan pulihkan blok schedule di bawah:
+#   schedule:
+#     - cron: "0 0 * * *" # 08:00 waktu Malaysia (UTC+8)
 on:
-  schedule:
-    - cron: "0 0 * * *" # 08:00 waktu Malaysia (UTC+8)
   workflow_dispatch: {}
 
 jobs:
