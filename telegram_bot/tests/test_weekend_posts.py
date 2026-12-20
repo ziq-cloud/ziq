@@ -85,7 +85,11 @@ def test_main_weekend_uses_claude_text(monkeypatch):
 
     with (
         mock.patch.object(dm, "ask_claude", fake_ask),
-        mock.patch.object(dm, "send_telegram", lambda t, c, text: sent.append(text)),
+        mock.patch.object(
+            dm, "send_message", lambda t, c, text: sent.append(text) or 1
+        ),
+        mock.patch.object(dm, "pin_message", lambda *a: None),
+        mock.patch.object(dm.econ_news, "fetch_week", lambda now: []),
     ):
         assert dm.main(["--date", "2026-12-20"]) == 0
     assert calls[0][0] == wp.SYSTEM_PROMPTS["sunday"]

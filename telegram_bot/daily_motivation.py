@@ -12,8 +12,8 @@ Env:
   TELEGRAM_MOTIVATION_CHAT_ID_2  pilihan: channel kedua
   ANTHROPIC_API_KEY            pilihan: tanpanya guna senarai simpanan
 
-Ciri lain: gambar quote (hari biasa), poll mingguan (Sabtu), news high impact minggu
-ini (Ahad), post hari istimewa (special_days.py), dan sejarah ayat supaya Claude tak ulang
+Ciri lain: gambar quote (hari biasa), tip trading (Rabu), poll mingguan + rumusan XAUUSD
+(Sabtu), news high impact minggu ini + pin post (Ahad), post hari istimewa (special_days.py), dan sejarah ayat supaya Claude tak ulang
 (--history-file atau env MOTIVATION_HISTORY_FILE).
 
 Guna --dry-run untuk lihat mesej tanpa hantar ke Telegram.
@@ -30,11 +30,20 @@ import sys
 from pathlib import Path
 
 import econ_news
+import gold_recap
 import quote_image
 import special_days
 import weekend_posts
+import weekly_tip
 from daily_education import MODEL, MYT, TELEGRAM_LIMIT, send_telegram
-from telegram_send import CAPTION_LIMIT, send_photo, send_poll
+from telegram_send import (
+    CAPTION_LIMIT,
+    pin_message,
+    send_message,
+    send_photo,
+    send_poll,
+    unpin_message,
+)
 
 HISTORY_KEEP = 60  # bilangan post lepas yang diingat supaya Claude tak ulang
 HISTORY_IN_PROMPT = 30
@@ -272,6 +281,18 @@ def add_history(path: Path | str | None, text: str) -> None:
     Path(path).write_text(json.dumps(items, ensure_ascii=False, indent=0))
 
 
+def load_pins(path: Path | None) -> dict:
+    if not path:
+        return {}
+    try:
+        data = json.loads(path.read_text())
+        return (
+            {str(k): int(v) for k, v in data.items()} if isinstance(data, dict) else {}
+        )
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 def with_history(prompt: str, history: list[str]) -> str:
     recent = history[-HISTORY_IN_PROMPT:]
     if not recent:
@@ -299,6 +320,10 @@ def compose(day: dt.date, use_claude: bool, history: list[str], with_news: bool)
             weekend_posts.user_prompt(day, kind),
         )
         fallback = weekend_posts.pick_fallback(day, kind)
+    elif day.weekday() == 2:
+        kind, label = "tip", f"tip: {weekly_tip.pick_topic(day)}"
+        system, prompt = weekly_tip.SYSTEM_PROMPT, weekly_tip.user_prompt(day)
+        fallback = weekly_tip.pick_fallback(day)
     else:
         kind, label = "weekday", pick_theme(day)
         system = SYSTEM_PROMPT
@@ -312,6 +337,8 @@ def compose(day: dt.date, use_claude: bool, history: list[str], with_news: bool)
     body = text or fallback
     if kind == "weekday":
         message = build_message(body, day)
+    elif kind == "tip":
+        message = fit_telegram(weekly_tip.build_message(body))
     else:
         message = body.strip()
         if kind == "sunday" and with_news:
@@ -319,6 +346,11 @@ def compose(day: dt.date, use_claude: bool, history: list[str], with_news: bool)
             block = econ_news.format_block(
                 econ_news.select_events(econ_news.fetch_week(now), now)
             )
+            if block:
+                message = f"{message}\n\n{block}"
+        if kind == "saturday":
+            key = os.environ.get("TWELVEDATA_API_KEY", "").strip()
+            block = gold_recap.format_block(gold_recap.fetch_weekly(key)) if key else ""
             if block:
                 message = f"{message}\n\n{block}"
         message = fit_telegram(message)
@@ -405,10 +437,24 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     token = env["TELEGRAM_BOT_TOKEN"]
+    pins_file = (
+        Path(args.history_file).parent / "pins.json" if args.history_file else None
+    )
+    pins = load_pins(pins_file)
     failed = 0
     for chat_id in chat_ids:
         try:
-            if png:
+            if kind == "sunday":
+                msg_id = send_message(token, chat_id, message)
+                try:
+                    pin_message(token, chat_id, msg_id)
+                    old = pins.get(chat_id)
+                    if old and old != msg_id:
+                        unpin_message(token, chat_id, old)
+                    pins[chat_id] = msg_id
+                except Exception as exc:  # noqa: BLE001
+                    print(f"Amaran: pin di {chat_id} gagal ({exc})", file=sys.stderr)
+            elif png:
                 try:
                     send_photo(token, chat_id, png, message)
                 except Exception as exc:  # noqa: BLE001
@@ -431,6 +477,9 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"Amaran: poll ke {chat_id} gagal: {exc}", file=sys.stderr)
     if failed < len(chat_ids):
         add_history(args.history_file, body)
+    if pins_file and kind == "sunday":
+        pins_file.parent.mkdir(parents=True, exist_ok=True)
+        pins_file.write_text(json.dumps(pins))
     return 1 if failed else 0
 
 

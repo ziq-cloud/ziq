@@ -48,11 +48,18 @@ def fetch_week(now: dt.datetime) -> list[dict]:
     return events
 
 
-def select_events(events: list[dict], now: dt.datetime) -> list[dict]:
-    end = now + dt.timedelta(days=7)
+def select_events(
+    events: list[dict],
+    now: dt.datetime,
+    end: dt.datetime | None = None,
+    currencies: set[str] | None = None,
+    limit: int = MAX_EVENTS,
+) -> list[dict]:
+    end = end or now + dt.timedelta(days=7)
+    currencies = currencies or CURRENCIES
     out, seen = [], set()
     for e in events:
-        if e.get("impact") != "High" or e.get("country") not in CURRENCIES:
+        if e.get("impact") != "High" or e.get("country") not in currencies:
             continue
         try:
             when = dt.datetime.fromisoformat(e["date"]).astimezone(MYT)
@@ -66,10 +73,12 @@ def select_events(events: list[dict], now: dt.datetime) -> list[dict]:
                     "time": when,
                     "country": e["country"],
                     "title": str(e.get("title", "")),
+                    "forecast": str(e.get("forecast") or ""),
+                    "previous": str(e.get("previous") or ""),
                 }
             )
     out.sort(key=lambda x: x["time"])
-    return out[:MAX_EVENTS]
+    return out[:limit]
 
 
 def _fmt(when: dt.datetime) -> str:

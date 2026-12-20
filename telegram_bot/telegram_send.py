@@ -39,19 +39,48 @@ def send_photo(token: str, chat_id: str, png: bytes, caption: str = "") -> None:
         _check(resp.read())
 
 
-def send_poll(token: str, chat_id: str, question: str, options: list[str]) -> None:
+def _post_json(token: str, method: str, payload: dict) -> dict:
     req = urllib.request.Request(
-        f"https://api.telegram.org/bot{token}/sendPoll",
-        data=json.dumps(
-            {
-                "chat_id": chat_id,
-                "question": question,
-                "options": options,
-                "is_anonymous": True,
-            }
-        ).encode(),
+        f"https://api.telegram.org/bot{token}/{method}",
+        data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=30) as resp:
-        _check(resp.read())
+        result = json.loads(resp.read())
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram error: {result.get('description')}")
+    return result
+
+
+def send_poll(token: str, chat_id: str, question: str, options: list[str]) -> None:
+    _post_json(
+        token,
+        "sendPoll",
+        {
+            "chat_id": chat_id,
+            "question": question,
+            "options": options,
+            "is_anonymous": True,
+        },
+    )
+
+
+def send_message(token: str, chat_id: str, text: str) -> int:
+    """Hantar teks dan pulangkan message_id (untuk pin)."""
+    result = _post_json(token, "sendMessage", {"chat_id": chat_id, "text": text})
+    return int(result["result"]["message_id"])
+
+
+def pin_message(token: str, chat_id: str, message_id: int) -> None:
+    _post_json(
+        token,
+        "pinChatMessage",
+        {"chat_id": chat_id, "message_id": message_id, "disable_notification": True},
+    )
+
+
+def unpin_message(token: str, chat_id: str, message_id: int) -> None:
+    _post_json(
+        token, "unpinChatMessage", {"chat_id": chat_id, "message_id": message_id}
+    )
