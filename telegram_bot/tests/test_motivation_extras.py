@@ -173,11 +173,14 @@ def test_send_poll_payload():
 
 
 def test_send_raises_on_not_ok():
-    with mock.patch.object(
-        telegram_send.urllib.request,
-        "urlopen",
-        lambda r, timeout: _Resp(b'{"ok": false, "description": "bad"}'),
-    ), pytest.raises(RuntimeError, match="bad"):
+    with (
+        mock.patch.object(
+            telegram_send.urllib.request,
+            "urlopen",
+            lambda r, timeout: _Resp(b'{"ok": false, "description": "bad"}'),
+        ),
+        pytest.raises(RuntimeError, match="bad"),
+    ):
         telegram_send.send_poll("T", "1", "q", ["a", "b"])
 
 
@@ -278,7 +281,16 @@ def test_saturday_sends_post_then_poll(env):
 def test_sunday_appends_news(env):
     log = []
     p = _patch_all(log)
-    with p[0], p[1], p[2], p[3]:
+    with (
+        p[0],
+        p[1],
+        p[2],
+        p[3],
+        mock.patch.object(
+            dm, "send_message", lambda t, c, text: log.append(("text", c, text)) or 1
+        ),
+        mock.patch.object(dm, "pin_message", lambda *a: None),
+    ):
         assert dm.main(["--date", "2026-12-20"]) == 0
     text = log[0][2]
     assert "CPI m/m" in text and "FOMC Statement" in text
