@@ -10,7 +10,17 @@ Bot ini menjawab dalam group INDICATOR SUPPORT bila ahli taip command atau tag b
 | `/zones` | Zon support & resistance harian (D1) |
 | `/news` | News high impact USD minggu ini (waktu Malaysia) |
 | `/prediction` | Senario gold untuk news high impact seterusnya: forecast vs previous, jangkaan pasaran, target naik/turun dari zon live (`/prediction cpi`, `/prediction fomc`, `/prediction nfp`) |
+| `/price` | Harga gold sekarang, naik/turun sejak buka hari ini (7:00 pagi), high/low hari ini |
+| `/outlook` | Outlook harian ZIQFX hari ini (sama dengan post 6:10 pagi) |
+| `/session` | Outlook sesi terkini: Asia, London atau New York |
+| `/lot 1000 1 5` | Kalkulator lot: modal $1000, risk 1%, SL 5 point → 0.02 lot (1.00 lot = $100 setiap point) |
 | `/help` | Senarai command |
+
+### Alert zon (automatik)
+Setiap 5 minit semasa market buka, bot semak harga M5 dengan zon dalam outlook harian hari ini. Bila harga **pertama kali** masuk satu zon, bot hantar alert ke group (zon, setup dan target dari outlook, dengan peringatan "tunggu confirmation"). Satu zon hanya dapat satu alert sehari. Zon yang harga dah berada di dalamnya bila market buka tidak di-alert.
+- `ZONE_ALERTS=off` dalam Render Environment untuk matikan alert.
+- `ALERT_EVERY_MIN` tukar selang semakan (default 5). Setiap semakan guna 1 request Twelve Data (~290 sehari, had percuma 800).
+- Supaya alert jalan, bot ping URL sendiri setiap 10 minit supaya Render tak tidurkan bot. Satu servis yang hidup 24 jam guna ~744 jam sebulan, bawah had percuma Render 750 jam (jika tiada servis percuma lain).
 
 Boleh juga tag bot, contohnya `@ZIQAGENT mapping gold`, `@ZIQAGENT direction`, `@ZIQAGENT support mana`, atau reply pada mesej bot.
 

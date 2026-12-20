@@ -35,7 +35,11 @@ def help_text(botname):
         "🧭 /direction — bias gold sekarang + zon BUY/SELL\n"
         "🎯 /zones — senarai zon support & resistance harian\n"
         "📰 /news — news high impact USD minggu ini\n"
-        "🔮 /prediction — senario gold untuk news seterusnya (cth /prediction cpi, /prediction fomc)\n\n"
+        "🔮 /prediction — senario gold untuk news seterusnya (cth /prediction cpi, /prediction fomc)\n"
+        "💰 /price — harga gold sekarang + high/low hari ini\n"
+        "📋 /outlook — outlook harian ZIQFX hari ini\n"
+        "🕒 /session — outlook sesi terkini (Asia / London / New York)\n"
+        "🧮 /lot — kalkulator lot, cth /lot 1000 1 5 (modal, risk %, SL point)\n\n"
         f"Boleh juga tag {at}, contoh: \"{at} mapping gold\" atau \"{at} direction\".\n\n" + DISCLAIMER
     )
 

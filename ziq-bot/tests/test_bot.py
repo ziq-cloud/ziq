@@ -161,3 +161,100 @@ def test_scenario_chart_renders():
     bars = [{"t": f"2026-12-04 {h:02d}:00", "o": 3790, "h": 3805, "l": 3785, "c": 3800} for h in range(20)]
     png = chart.render_scenario(bars, sup_z, res_z, up, dn, "CPI • Khamis 10/12", "test")
     assert png[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+# ---------------------------------------------------------------- new commands
+
+import content  # noqa: E402
+
+OUTLOOK = """📊 ZIQFX | XAUUSD MARKET OUTLOOK
+🔴 ZONE 1 — RESISTANCE 3693–3698
+
+📉 SELL confirmation:
+• Tunggu rejection.
+
+🎯 Target: 3688 → 3683 → 3675
+
+━━━━━━━━━━━━━━━━━━
+
+🟢 ZONE 3 — SUPPORT 3688–3683
+
+📈 BUY confirmation:
+• Reclaim.
+
+🎯 Target: 3698 → 3706 → 3716
+
+🔻 SELL continuation:
+• M15 close di bawah 3683.
+
+🎯 Target: 3675 → 3671 → 3662
+
+━━━━━━━━━━━━━━━━━━
+
+🎯 MAIN MARKET SCENARIO
+Target: 1 → 2
+"""
+
+
+def bar(t, o, h, l, c):
+    return {"t": t, "o": o, "h": h, "l": l, "c": c}
+
+
+def test_new_command_aliases():
+    for text, cmd in [("/price", "price"), ("/harga", "price"), ("/outlook", "outlook"),
+                      ("/session", "session"), ("/sesi", "session"), ("/lot 1000 1 5", "lot")]:
+        assert bot.parse(msg(text)) == cmd
+    assert bot.parse(msg("@ZIQAGENT harga gold berapa")) == "price"
+
+
+def test_outlook_zones_parse():
+    zs = content.outlook_zones(OUTLOOK)
+    assert [(z["num"], z["kind"], z["lo"], z["hi"]) for z in zs] == [(1, "RESISTANCE", 3693, 3698), (3, "SUPPORT", 3683, 3688)]
+    assert zs[1]["blocks"] == [("BUY confirmation", "3698 → 3706 → 3716"), ("SELL continuation", "3675 → 3671 → 3662")]
+
+
+def test_new_touches_first_touch_only_and_stateless():
+    zs = content.outlook_zones(OUTLOOK)
+    day = "2026-12-18"
+    m5 = [bar("2026-12-18 07:00", 3680, 3681, 3679, 3680), bar("2026-12-18 07:05", 3680, 3684, 3680, 3684)]
+    sent = set()
+    hits = content.new_touches(m5, zs, day, sent)
+    assert [z["num"] for z in hits] == [3]
+    # restart (empty state): the next bar inside the same zone is not a first touch
+    m5.append(bar("2026-12-18 07:10", 3684, 3686, 3683, 3685))
+    assert content.new_touches(m5, zs, day, set()) == []
+    # price already in a zone on the day's first bar is not alerted
+    assert content.new_touches([bar("2026-12-18 07:00", 3695, 3696, 3694, 3695)], zs, day, set()) == []
+    assert "ZONE 3" in content.alert_text(hits[0], 3684.0) and "NO ENTRY" in content.alert_text(hits[0], 3684.0)
+
+
+def test_lot_reply():
+    r = content.lot_reply("/lot 1000 1 5")
+    assert "0.02 lot" in r and "$10.00" in r
+    r = content.lot_reply("/lot 10000 2% 10")
+    assert "0.20 lot" in r
+    assert "kurang dari 0.01" in content.lot_reply("/lot 100 1 20")
+    assert "Format" in content.lot_reply("/lot")
+    assert "Format" in content.lot_reply("/lot abc 1 5")
+    assert "Format" in content.lot_reply("/lot 1000 1 0")
+
+
+def test_trading_days_and_latest_posts():
+    now = datetime(2026, 12, 19, 10, 0, tzinfo=market.MYT)  # Saturday
+    assert content.trading_days(now, 2) == ["2026-12-18", "2026-12-17"]
+    early = datetime(2026, 12, 22, 5, 0, tzinfo=market.MYT)  # Tue 05:00 -> Monday still current
+    assert content.trading_days(early, 1) == ["2026-12-21"]
+    files = {"outlooks/2026-12-18.md": "OUT18", "updates/2026-12-18-london.md": "LDN18"}
+    get = files.get
+    assert "OUT18" in content.outlook_reply(now, get) and "Outlook terkini" not in content.outlook_reply(now, get)
+    mon = datetime(2026, 12, 21, 9, 0, tzinfo=market.MYT)
+    assert "Outlook terkini (2026-12-18)" in content.outlook_reply(mon, get)
+    assert content.session_reply(now, get).startswith("LDN18")
+    assert "belum tersedia" in content.session_reply(now, {}.get)
+
+
+def test_price_text():
+    m5 = [bar("2026-12-18 06:55", 1, 1, 1, 1), bar("2026-12-18 07:00", 3690, 3700, 3685, 3695),
+          bar("2026-12-18 07:05", 3695, 3696, 3680, 3682.5)]
+    t = content.price_text(m5)
+    assert "3682.50" in t and "turun 7.50" in t and "3700.00" in t and "3680.00" in t
