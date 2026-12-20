@@ -9,9 +9,9 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, "assets/signal_group_sorok_loss_BM.mp4")
-DST = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "signal_group_sorok_loss_BM_ZIQFX.mp4")
-CODE = sys.argv[3] if len(sys.argv) > 3 else "ZIQFX"
-NEW_URL = f"traxatradingapp.com/?invite={CODE}"
+DST = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, "signal_group_sorok_loss_BM_IFANGFX.mp4")
+CODE = sys.argv[3] if len(sys.argv) > 3 else "IFANGFX"
+NEW_URL = f"traxatradingapp.com/?ref={CODE}"
 W, H, FPS = 1080, 1920, 30
 
 ERASE = (220, 1392, 860, 1476)      # x0, y0, x1, y1 around the original link (text spans 374-703 x 1417-1449)

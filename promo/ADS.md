@@ -22,16 +22,16 @@ Fail: `traxa_ad_male.mp4`, `traxa_ad_female.mp4`, `traxa_ad_no_music.mp4` (9:16,
 
 **EN**
 > Every setup in TRAXA shows the key price levels to watch, plus the reason it was sent. Alerts for new setups, market news and key price zones, and built-in lessons for beginners.
-> Sign up with invite code ZIQFX.
+> Sign up with invite code IFANGFX.
 > Trading involves significant risk of loss. Not financial advice.
 
 **BM**
 > Setiap setup dalam TRAXA tunjuk paras harga penting untuk dipantau, siap dengan sebab ia dihantar. Notifikasi untuk setup baru, berita pasaran dan zon harga penting, serta kelas asas untuk pemula.
-> Daftar dengan kod jemputan ZIQFX.
+> Daftar dengan kod jemputan IFANGFX.
 > Trading melibatkan risiko kerugian yang tinggi. Bukan nasihat kewangan.
 
 **Headline:** TRAXA – trading analysis app · **Butang CTA:** Learn more / Sign up
-**Landing page:** https://traxatradingapp.com/?invite=ZIQFX
+**Landing page:** https://traxatradingapp.com/?ref=IFANGFX
 
 Elakkan dalam caption: "buy", "sell", "beli", "jual", "take profit", "stop loss", "TP", "SL", "entry", "untung", "profit", "pasti", "jamin", "win rate", "passive income", "cepat kaya", "100%", emoji 💰🚀📈 berlebihan.
 
