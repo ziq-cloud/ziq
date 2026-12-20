@@ -1369,19 +1369,38 @@ def load_history(path: Path) -> list[dict]:
     return rows
 
 
+def tp1_hit(result: dict | None, open_rec: dict | None) -> bool | None:
+    """Adakah signal dah kena TP1? None bila belum diketahui (masih open dan belum kena TP1)."""
+    if result is not None:
+        events = result.get("events")
+        if events is None:  # rekod lama tanpa senarai event
+            return result.get("r", 0) > 0
+        return any(e[0] == "TP1" for e in events)
+    if open_rec is not None and open_rec.get("stage", 0) >= 1:
+        return True
+    return None
+
+
 def weekly_stats(rows: list[dict], state: dict, now: dt.datetime, days: int = 7) -> dict:
     """Statistik signal yang DIHANTAR dalam tempoh `days` hari (masa candle signal)."""
     start = (now - dt.timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
     end = now.strftime("%Y-%m-%d %H:%M")
     sent = {r["key"]: r for r in rows if r.get("type") == "live_signal" and start <= r["time"] < end}
     results = {r["key"]: r for r in rows if r.get("type") == "live_result" and r["key"] in sent}
-    open_keys = {r["key"] for r in state.get("open", [])}
+    open_recs = {r["key"]: r for r in state.get("open", [])}
+    open_keys = set(open_recs)
     out = {"start": start, "end": end, "total": len(sent), "win": 0, "loss": 0, "be": 0, "open": 0,
-           "pips": 0, "r": 0.0, "by_tf": {}}
+           "pips": 0, "r": 0.0, "tp1": 0, "tp1_base": 0, "by_tf": {}}
     for key, sig in sent.items():
-        tf = out["by_tf"].setdefault(sig["tf"], {"total": 0, "win": 0, "loss": 0, "open": 0, "pips": 0})
+        tf = out["by_tf"].setdefault(sig["tf"], {"total": 0, "win": 0, "loss": 0, "open": 0, "pips": 0,
+                                                 "tp1": 0, "tp1_base": 0})
         tf["total"] += 1
         res = results.get(key)
+        hit = tp1_hit(res, open_recs.get(key))
+        if hit is not None:
+            for bucket in (out, tf):
+                bucket["tp1_base"] += 1
+                bucket["tp1"] += hit
         if res is None:
             # belum tutup (atau rekod hasil hilang): dikira open
             out["open"] += 1
@@ -1419,6 +1438,8 @@ def format_weekly_report(st: dict) -> str:
         f"✅ Win: {st['win']} | ❌ Loss: {st['loss']}" + (f" | ➖ BE: {st['be']}" if st["be"] else "")
         + (f" | ⏳ Masih open: {st['open']}" if st["open"] else ""),
         f"🎯 Win rate: <b>{rate}</b>" + (f" (daripada {closed} signal yang dah tutup)" if st["open"] else ""),
+        *([f"🥇 TP1 hit: <b>{100 * st['tp1'] / st['tp1_base']:.0f}%</b> ({st['tp1']}/{st['tp1_base']})"]
+          if st.get("tp1_base") else []),
         f"💰 Jumlah: <b>{st['pips']:+d} pips</b> ({st['r']:+.2f}R)",
     ]
     if st["by_tf"]:
@@ -1427,11 +1448,13 @@ def format_weekly_report(st: dict) -> str:
             t = st["by_tf"].get(tf)
             if t:
                 lines.append(f"• {tf}: {t['total']} signal — {t['win']}W / {t['loss']}L"
-                             + (f" / {t['open']} open" if t["open"] else "") + f" | {t['pips']:+d} pips")
+                             + (f" / {t['open']} open" if t["open"] else "") + f" | {t['pips']:+d} pips"
+                             + (f" | TP1 {t['tp1']}/{t['tp1_base']}" if t.get("tp1_base") else ""))
     if not st["total"]:
         lines += ["", "Tiada setup yang cukup kuat minggu ini. Quality over quantity. 💪"]
     lines += [
         "",
+        "ℹ️ TP1 hit = peratus signal yang sampai TP1 (signal open yang belum sampai TP1 tak dikira).",
         "ℹ️ Pips dikira ikut pengurusan signal: 25% tutup di TP1, TP2, TP3 dan baki TP4, SL dianjak selepas TP1. "
         "Spread &amp; komisen broker belum ditolak.",
         "⚠️ Prestasi lepas bukan jaminan prestasi akan datang.",
