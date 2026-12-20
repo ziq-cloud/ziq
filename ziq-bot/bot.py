@@ -302,7 +302,7 @@ def setup_identity():
     me = tg("getMe")
     BOTNAME = me.get("result", {}).get("username", "") if me.get("ok") else ""
     STATUS["getMe"] = f"ok @{BOTNAME}" if me.get("ok") else f"FAILED {me.get('description', '')}"
-    tg("setMyCommands", {"commands": [
+    cmds = [
         {"command": "mapping", "description": "Chart 6 TF (D1–M5) dengan zon; /mapping h4 untuk satu TF"},
         {"command": "direction", "description": "Bias gold sekarang + zon BUY/SELL"},
         {"command": "zones", "description": "Zon support & resistance harian"},
@@ -313,7 +313,10 @@ def setup_identity():
         {"command": "session", "description": "Outlook sesi terkini (Asia / London / New York)"},
         {"command": "lot", "description": "Kalkulator lot: /lot modal risk% SLpoint (cth /lot 1000 1 5)"},
         {"command": "help", "description": "Senarai command"},
-    ]})
+    ]
+    # groups use the all_group_chats list when one exists, so keep every scope in sync
+    for scope in ({"type": "default"}, {"type": "all_group_chats"}):
+        tg("setMyCommands", {"commands": cmds, "scope": scope})
     print(f"bot @{BOTNAME or '?'} ready", flush=True)
 
 
