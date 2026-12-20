@@ -5,6 +5,7 @@ from __future__ import annotations
 import datetime as dt
 import json
 import sys
+import urllib.error
 import urllib.request
 
 FEEDS = [
@@ -31,10 +32,10 @@ MONTHS = [
 ]
 
 
-def fetch_week(now: dt.datetime) -> list[dict]:
+def fetch_week(now: dt.datetime, this_week_only: bool = False) -> list[dict]:
     """Ambil feed minggu ini + minggu depan. Pulangkan [] kalau gagal (post tetap dihantar)."""
     events: list[dict] = []
-    for url in FEEDS:
+    for url in FEEDS[:1] if this_week_only else FEEDS:
         try:
             req = urllib.request.Request(
                 url, headers={"User-Agent": "Mozilla/5.0 (telegram-bot)"}
@@ -43,6 +44,13 @@ def fetch_week(now: dt.datetime) -> list[dict]:
                 data = json.loads(resp.read())
             if isinstance(data, list):
                 events.extend(e for e in data if isinstance(e, dict))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404 and "nextweek" in url:
+                print(
+                    "Info: feed minggu depan belum diterbitkan (404)", file=sys.stderr
+                )
+            else:
+                print(f"Amaran: feed news gagal ({url}): {exc}", file=sys.stderr)
         except Exception as exc:  # noqa: BLE001
             print(f"Amaran: feed news gagal ({url}): {exc}", file=sys.stderr)
     return events
