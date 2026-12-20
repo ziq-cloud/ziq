@@ -40,6 +40,7 @@ import datetime as dt
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -1056,6 +1057,30 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
     return path
 
 
+TELEGRAM_RETRY_DELAYS = (2, 5)  # saat: cuba semula 2 kali bila sambungan putus / timeout
+
+
+def _telegram_call(req: urllib.request.Request, timeout: int) -> dict:
+    """Hantar request Telegram; cuba semula bila rangkaian gagal (bukan bila Telegram tolak request)."""
+    for attempt, delay in enumerate((*TELEGRAM_RETRY_DELAYS, None)):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                result = json.loads(resp.read())
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 429 or delay is None:
+                raise
+            print(f"Telegram 429, cuba semula ({attempt + 1})", file=sys.stderr)
+        except (urllib.error.URLError, ConnectionError, TimeoutError) as exc:
+            if delay is None:
+                raise
+            print(f"Telegram gagal ({exc}), cuba semula dalam {delay}s", file=sys.stderr)
+        time.sleep(delay)
+    if not result.get("ok"):
+        raise RuntimeError(f"Telegram error: {result.get('description')}")
+    return result
+
+
 def send_photo(token: str, chat_id: str, photo: Path, caption: str = "", reply_to: int | None = None) -> int | None:
     boundary = uuid.uuid4().hex
     parts = []
@@ -1079,10 +1104,7 @@ def send_photo(token: str, chat_id: str, photo: Path, caption: str = "", reply_t
         headers={"Content-Type": f"multipart/form-data; boundary={boundary}"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        result = json.loads(resp.read())
-    if not result.get("ok"):
-        raise RuntimeError(f"Telegram error: {result.get('description')}")
+    result = _telegram_call(req, 60)
     return (result.get("result") or {}).get("message_id")
 
 
@@ -1098,10 +1120,7 @@ def send_message(token: str, chat_id: str, text: str, reply_to: int | None = Non
         headers={"Content-Type": "application/json"},
         method="POST",
     )
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        result = json.loads(resp.read())
-    if not result.get("ok"):
-        raise RuntimeError(f"Telegram error: {result.get('description')}")
+    result = _telegram_call(req, 30)
     return (result.get("result") or {}).get("message_id")
 
 
@@ -1331,6 +1350,110 @@ def run_engine(state: dict, symbol: str, data: dict[str, list[Candle]], now: dt.
 
 
 
+def record_signal(s: Signal, number: int) -> None:
+    _history.append({"type": "live_signal", "key": signal_key(s), "symbol": s.symbol, "tf": s.tf, "side": s.side,
+                     "time": s.time, "entry": s.entry, "sl": s.sl, "number": number, "strategy": s.strategy,
+                     "mode": s.mode, "sent": dt.datetime.now(dt.timezone.utc).isoformat(timespec="minutes")})
+
+
+def load_history(path: Path) -> list[dict]:
+    rows = []
+    try:
+        for line in path.read_text().splitlines():
+            try:
+                rows.append(json.loads(line))
+            except ValueError:
+                continue
+    except OSError:
+        pass
+    return rows
+
+
+def weekly_stats(rows: list[dict], state: dict, now: dt.datetime, days: int = 7) -> dict:
+    """Statistik signal yang DIHANTAR dalam tempoh `days` hari (masa candle signal)."""
+    start = (now - dt.timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
+    end = now.strftime("%Y-%m-%d %H:%M")
+    sent = {r["key"]: r for r in rows if r.get("type") == "live_signal" and start <= r["time"] < end}
+    results = {r["key"]: r for r in rows if r.get("type") == "live_result" and r["key"] in sent}
+    open_keys = {r["key"] for r in state.get("open", [])}
+    out = {"start": start, "end": end, "total": len(sent), "win": 0, "loss": 0, "be": 0, "open": 0,
+           "pips": 0, "r": 0.0, "by_tf": {}}
+    for key, sig in sent.items():
+        tf = out["by_tf"].setdefault(sig["tf"], {"total": 0, "win": 0, "loss": 0, "open": 0, "pips": 0})
+        tf["total"] += 1
+        res = results.get(key)
+        if res is None:
+            # belum tutup (atau rekod hasil hilang): dikira open
+            out["open"] += 1
+            tf["open"] += 1
+            continue
+        r = res["r"]
+        p = round(r * pips(sig["symbol"], abs(sig["entry"] - sig["sl"])))
+        out["r"] += r
+        out["pips"] += p
+        tf["pips"] += p
+        if r > 0:
+            out["win"] += 1
+            tf["win"] += 1
+        elif r < 0:
+            out["loss"] += 1
+            tf["loss"] += 1
+        else:
+            out["be"] += 1
+    out["unknown_open"] = out["open"] - len(open_keys & set(sent))
+    out["r"] = round(out["r"], 2)
+    return out
+
+
+def format_weekly_report(st: dict) -> str:
+    def d(x: str) -> str:
+        return (dt.datetime.strptime(x, "%Y-%m-%d %H:%M") + dt.timedelta(hours=8)).strftime("%d/%m/%Y")
+
+    closed = st["win"] + st["loss"] + st["be"]
+    rate = f"{100 * st['win'] / closed:.0f}%" if closed else "-"
+    lines = [
+        f"📊 <b>{html.escape(BRAND)} — LAPORAN MINGGUAN</b>",
+        f"📅 {d(st['start'])} – {d(st['end'])}",
+        "",
+        f"📡 Total signal: <b>{st['total']}</b>",
+        f"✅ Win: {st['win']} | ❌ Loss: {st['loss']}" + (f" | ➖ BE: {st['be']}" if st["be"] else "")
+        + (f" | ⏳ Masih open: {st['open']}" if st["open"] else ""),
+        f"🎯 Win rate: <b>{rate}</b>" + (f" (daripada {closed} signal yang dah tutup)" if st["open"] else ""),
+        f"💰 Jumlah: <b>{st['pips']:+d} pips</b> ({st['r']:+.2f}R)",
+    ]
+    if st["by_tf"]:
+        lines += ["", "<b>Ikut timeframe</b>"]
+        for tf in ("M5", "M15", "H1", "H4"):
+            t = st["by_tf"].get(tf)
+            if t:
+                lines.append(f"• {tf}: {t['total']} signal — {t['win']}W / {t['loss']}L"
+                             + (f" / {t['open']} open" if t["open"] else "") + f" | {t['pips']:+d} pips")
+    if not st["total"]:
+        lines += ["", "Tiada setup yang cukup kuat minggu ini. Quality over quantity. 💪"]
+    lines += [
+        "",
+        "ℹ️ Pips dikira ikut pengurusan signal: 25% tutup di TP1, TP2, TP3 dan baki TP4, SL dianjak selepas TP1. "
+        "Spread &amp; komisen broker belum ditolak.",
+        "⚠️ Prestasi lepas bukan jaminan prestasi akan datang.",
+        "",
+        "#ZIQFX #XAUUSD #WEEKLYREPORT",
+    ]
+    return "\n".join(lines)
+
+
+def weekly_report(state_path: Path, dry_run: bool, now: dt.datetime | None = None) -> int:
+    now = now or dt.datetime.now(dt.timezone.utc)
+    state = load_state(state_path)
+    st = weekly_stats(load_history(state_path.parent / "history.jsonl"), state, now)
+    text = format_weekly_report(st)
+    if dry_run:
+        print(text)
+        return 0
+    send_message(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], text, parse_mode="HTML")
+    print(f"Laporan mingguan dihantar: {st['total']} signal")
+    return 0
+
+
 def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt.datetime, dry_run: bool) -> int:
     """Hantar update TP/SL (reply pada mesej signal asal). Pulangkan bilangan error."""
     errors = 0
@@ -1475,6 +1598,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state-file", default=os.environ.get("SIGNAL_STATE_FILE", "signal_state/state.json"))
     parser.add_argument("--chart-dir", default="signal_charts")
     parser.add_argument("--test-telegram", action="store_true", help="hantar 1 mesej test ke group, kemudian keluar")
+    parser.add_argument("--weekly-report", action="store_true",
+                        help="hantar laporan prestasi 7 hari lepas ke group (dari signal_state/history.jsonl)")
     parser.add_argument("--demo-signal", action="store_true",
                         help="hantar 1 contoh signal (setup lepas, label DEMO) ke group; tak dijejak")
     args = parser.parse_args(argv)
@@ -1495,6 +1620,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if args.demo_signal:
         return demo_signal(args.symbols.split(",")[0].strip(), Path(args.chart_dir), args.dry_run)
+    if args.weekly_report:
+        return weekly_report(Path(args.state_file), args.dry_run)
     if args.test_telegram:
         return test_telegram(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_SIGNAL_CHAT_ID", ""))
 
@@ -1549,6 +1676,7 @@ def main(argv: list[str] | None = None) -> int:
                         errors += 1
                         continue
                     print(f"Dihantar: {signal_key(s)}")
+                    record_signal(s, number)
                 sent.add(signal_key(s))
                 state.setdefault("sent", []).append(signal_key(s))
         if not found:

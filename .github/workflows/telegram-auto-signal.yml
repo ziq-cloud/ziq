@@ -20,9 +20,12 @@ on:
         type: boolean
         default: false
 
-# GitHub hanya jalankan cron lebih kurang sekali sejam (bukan setiap 5 minit), jadi setiap run
-# imbas berulang setiap 5 minit selama SCAN_MINUTES. Run seterusnya menunggu (queue) supaya
-# hanya satu imbasan berjalan: Twelve Data kekal ~2 request / 5 minit (~580 sehari, had 800).
+# GitHub sering terlepas jadual cron (minggu 14-18 Dis: ada hari bot jalan ~1.4 jam sahaja). Jadi:
+# setiap run imbas setiap 5 minit selama SCAN_MINUTES (~5.7 jam), kemudian MULAKAN SENDIRI run
+# seterusnya (workflow_dispatch) selagi market buka. Cron di atas hanya sandaran (cth Ahad 22:00 UTC
+# bila market buka semula). Run seterusnya menunggu (queue) supaya hanya satu imbasan berjalan:
+# Twelve Data kekal ~2 request / 5 minit (~580 sehari, had 800). Untuk hentikan bot: Actions ->
+# workflow ini -> "..." -> Disable workflow.
 concurrency:
   group: auto-signal${{ (inputs.test || inputs.demo) && '-test' || '' }}
   cancel-in-progress: false
@@ -30,7 +33,10 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 100
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: write  # untuk mulakan run seterusnya
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -55,6 +61,9 @@ jobs:
           fi
           end=$((SECONDS + SCAN_MINUTES * 60)); failed=0
           while :; do
+            if ! python telegram_bot/market_status.py; then
+              echo "Market tutup: hentikan imbasan"; break
+            fi
             python telegram_bot/auto_signal.py || failed=1
             # tidur hingga 1 minit selepas candle M5 seterusnya tutup
             wait=$(( 300 - $(date +%s) % 300 + 60 ))
@@ -63,7 +72,7 @@ jobs:
           done
           exit $failed
         env:
-          SCAN_MINUTES: 90
+          SCAN_MINUTES: 340
           TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_SIGNAL_CHAT_ID: ${{ secrets.TELEGRAM_SIGNAL_CHAT_ID }}
@@ -101,3 +110,16 @@ jobs:
         with:
           path: signal_state
           key: signal-state-${{ github.run_id }}
+      # Sambung terus ke run seterusnya (tak bergantung pada cron GitHub). Tak sambung bila run
+      # dibatalkan, run test/demo, atau market tutup (cron Ahad 22:00 UTC akan mulakan semula).
+      - name: Mulakan run seterusnya
+        if: always() && !cancelled() && !inputs.test && !inputs.demo
+        run: |
+          if python telegram_bot/market_status.py --within 60; then
+            gh workflow run telegram-auto-signal.yml --ref "$GITHUB_REF_NAME"
+            echo "Run seterusnya dimulakan"
+          else
+            echo "Market tutup: tunggu cron Ahad 22:00 UTC"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}
