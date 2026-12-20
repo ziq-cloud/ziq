@@ -41,19 +41,28 @@ Setiap pagi pukul **7:30 (waktu Malaysia)**, `daily_motivation.py` hantar post k
 
 | Hari | Post |
 |---|---|
-| Isnin hingga Jumaat | **Gambar quote** + ayat semangat (Claude tulis baru setiap hari ikut tema bergilir; simpanan 70 ayat) |
-| Sabtu | **Weekend Reflection** + **poll mingguan** (6 soalan bergilir) |
-| Ahad | **Weekly Preparation** + senarai **news high impact minggu ni** (waktu Malaysia, dari feed kalendar ForexFactory) |
+| Isnin, Selasa, Khamis, Jumaat | **Gambar quote** + ayat semangat (Claude tulis baru setiap hari ikut tema bergilir; simpanan 70 ayat) |
+| Rabu | **Tip Trading Rabu** (`weekly_tip.py`: topik bergilir setiap minggu dari senarai education; simpanan 8 tip) |
+| Sabtu | **Weekend Reflection** + **rumusan XAUUSD minggu ni** (Twelve Data, fakta sahaja) + **poll mingguan** (6 soalan bergilir) |
+| Ahad | **Weekly Preparation** + senarai **news high impact minggu ni** (waktu Malaysia, dari feed kalendar ForexFactory), dan post ini **di-pin** (pin minggu lepas dibuang) |
 | Hari istimewa | Post khas menggantikan post biasa: Tahun Baru, Krismas (market tutup), Merdeka, Hari Malaysia, Ramadan, Aidilfitri, Aidiladha, Awal Muharram |
 
 - **Tak berulang:** 60 post terakhir disimpan (Actions cache `motivation-history-*`) dan Claude disuruh elak ayat/idea yang sama.
 - **Kalau Claude gagal** atau `ANTHROPIC_API_KEY` tiada: guna teks simpanan. Kalau gambar gagal: hantar teks. Kalau feed news gagal: post Ahad tetap dihantar tanpa senarai news.
 - **Tarikh Islam** berubah setiap tahun: kemas kini jadual `DATED` dalam `special_days.py` ikut pengumuman rasmi (tarikh 2027 sedia ada ialah anggaran).
 
+## Amaran news (`news_alert.py`)
+
+Setiap 15 minit (hari bekerja), bot semak feed kalendar news. Bila news high impact akan keluar dalam 8 hingga 31 minit, bot hantar **⚠️ News Alert** ke channel (sekali sahaja untuk setiap news; news pada masa sama digabung dalam satu mesej).
+
+- Matawang: Variable `NEWS_ALERT_CURRENCIES` (default `USD`; contoh `USD,EUR,GBP`).
+- Channel lain untuk amaran: Variable `NEWS_ALERT_CHAT_ID` (default: channel ayat semangat).
+- Pencetus tepat: buat **cronjob kedua** di cron-job.org (sama macam di bawah) dengan URL `.../actions/workflows/telegram-news-alert.yml/dispatches`, jadual **Every 15 minutes**, dan body `{"ref":"claude/promo-video-tt-telegram-7inya2"}`.
+
 ## Setup
 
-1. **Secrets** (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN`, `ANTHROPIC_API_KEY` (dan `TELEGRAM_CHAT_ID` untuk post education).
-2. **Variable `TELEGRAM_MOTIVATION_CHAT_ID`**: link atau @username channel (link `https://t.me/usernamechannel` pun boleh). **2 channel:** pisahkan dengan koma (`https://t.me/aaa, https://t.me/bbb`), atau tambah variable `TELEGRAM_MOTIVATION_CHAT_ID_2`. Bot mesti **admin** setiap channel. Kalau satu channel gagal, channel lain tetap dapat post.
+1. **Secrets** (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN`, `ANTHROPIC_API_KEY`, `TWELVEDATA_API_KEY` (rumusan gold Sabtu) (dan `TELEGRAM_CHAT_ID` untuk post education).
+2. **Variable `TELEGRAM_MOTIVATION_CHAT_ID`**: link atau @username channel (link `https://t.me/usernamechannel` pun boleh). **2 channel:** pisahkan dengan koma (`https://t.me/aaa, https://t.me/bbb`), atau tambah variable `TELEGRAM_MOTIVATION_CHAT_ID_2`. Bot mesti **admin** setiap channel, dengan hak **Post messages** dan **Edit messages of others** (diperlukan untuk pin post Ahad). Kalau satu channel gagal, channel lain tetap dapat post.
 3. **Amaran bila gagal (pilihan):** chat dengan bot awak di Telegram dan tekan **Start** (wajib, bot tak boleh mesej orang yang belum start). Dapatkan ID Telegram awak dari @userinfobot. Tambah Variable `TELEGRAM_ADMIN_CHAT_ID` = ID itu. Bot akan mesej awak bila post ayat semangat atau education gagal.
 
 ## Post tepat 7:30 pagi (cron-job.org)
