@@ -59,13 +59,7 @@ SESSION_UTC = (7, 20)
 
 def session_hours() -> tuple[int, int]:
     """Jam UTC M5/M15 boleh keluar signal. SIGNAL_SESSIONS=all → sepanjang market buka."""
-    return (
-        (0, 24)
-        if os.environ.get("SIGNAL_SESSIONS", "").strip().lower() == "all"
-        else SESSION_UTC
-    )
-
-
+    return (0, 24) if os.environ.get("SIGNAL_SESSIONS", "").strip().lower() == "all" else SESSION_UTC
 COOLDOWN_BARS = 8
 MIN_CONFLUENCES = int(os.environ.get("SIGNAL_MIN_CONFLUENCES") or "2")
 DAY, WEEK = 1440, 10080
@@ -142,9 +136,7 @@ def resample(candles: list[Candle], minutes: int) -> list[Candle]:
             bucket = dt.datetime(d.year, d.month, d.day, tzinfo=dt.timezone.utc)
         else:
             epoch = int(c.t.timestamp()) // 60
-            bucket = dt.datetime.fromtimestamp(
-                (epoch - epoch % minutes) * 60, dt.timezone.utc
-            )
+            bucket = dt.datetime.fromtimestamp((epoch - epoch % minutes) * 60, dt.timezone.utc)
         if out and out[-1].t == bucket:
             b = out[-1]
             b.h, b.l, b.c = max(b.h, c.h), min(b.l, c.l), c.c
@@ -153,9 +145,7 @@ def resample(candles: list[Candle], minutes: int) -> list[Candle]:
     return out
 
 
-def _htf_lookup(
-    candles: list[Candle], base_min: int, minutes: int, periods: tuple[int, ...]
-):
+def _htf_lookup(candles: list[Candle], base_min: int, minutes: int, periods: tuple[int, ...]):
     """Untuk setiap candle, pulangkan (close, ema...) candle HTF terakhir yang SUDAH tutup."""
     htf = resample(candles, minutes)
     closes = [c.c for c in htf]
@@ -165,10 +155,7 @@ def _htf_lookup(
     step = dt.timedelta(minutes=base_min)
     for c in candles:
         close_time = c.t + step
-        while (
-            j + 1 < len(htf)
-            and htf[j + 1].t + dt.timedelta(minutes=minutes) <= close_time
-        ):
+        while j + 1 < len(htf) and htf[j + 1].t + dt.timedelta(minutes=minutes) <= close_time:
             j += 1
         if j < 0 or any(e[j] is None for e in emas):
             result.append(None)
@@ -200,11 +187,7 @@ NORMAL_R = (1.0, 2.0, 3.0)
 SCALP_EXPIRE_H = {"M5": 4, "M15": 8}
 SCALPING = os.environ.get("SIGNAL_SCALPING", "1") != "0"
 # Strategi yang boleh jadi scalping lawan trend (backtest: breakout/SR/trendline rugi bila lawan trend)
-SCALP_STRATEGIES = set(
-    os.environ.get("SIGNAL_SCALP_STRATEGIES", "PULLBACK,RBR,DBD,DBR,RBD")
-    .upper()
-    .split(",")
-)
+SCALP_STRATEGIES = set(os.environ.get("SIGNAL_SCALP_STRATEGIES", "PULLBACK,RBR,DBD,DBR,RBD").upper().split(","))
 # Strategi aktif setiap TF (ikut backtest XAUUSD: kombinasi yang jelas rugi dimatikan).
 # Tukar dengan env SIGNAL_PLAN, cth "M5=PULLBACK,DOJI;H1=SR,TRENDLINE", atau
 # SIGNAL_STRATEGIES untuk guna senarai yang sama di semua TF.
@@ -227,8 +210,6 @@ def plan_for(tf: str) -> str:
             k, v = part.split("=", 1)
             plan[k.strip().upper()] = v
     return plan.get(tf, "")
-
-
 PIVOT_N = 3  # swing high/low: tertinggi/terendah dalam 3 candle kiri & kanan
 LOOKBACK = 200  # candle untuk cari level S/R dan trendline
 ZONE_MAX_AGE = 100  # candle: zon RBR/DBD lebih lama dianggap basi
@@ -297,42 +278,19 @@ def base_zones(candles: list[Candle], atrs: list[float | None]) -> list[dict]:
             hi, lo = max(x.h for x in base), min(x.l for x in base)
             if hi - lo > 1.2 * a or abs(lb) < 0.8 * a:
                 continue
-            if (
-                ob > 0 and out.c > hi
-            ):  # leg-out naik: demand (RBR continuation / DBR reversal)
-                zones.append(
-                    {
-                        "kind": "RBR" if lb > 0 else "DBR",
-                        "side": "BUY",
-                        "k": k,
-                        "distal": lo,
-                        "proximal": max(max(x.o, x.c) for x in base),
-                    }
-                )
+            if ob > 0 and out.c > hi:  # leg-out naik: demand (RBR continuation / DBR reversal)
+                zones.append({"kind": "RBR" if lb > 0 else "DBR", "side": "BUY", "k": k, "distal": lo,
+                              "proximal": max(max(x.o, x.c) for x in base)})
                 break
-            if (
-                ob < 0 and out.c < lo
-            ):  # leg-out turun: supply (DBD continuation / RBD reversal)
-                zones.append(
-                    {
-                        "kind": "DBD" if lb < 0 else "RBD",
-                        "side": "SELL",
-                        "k": k,
-                        "distal": hi,
-                        "proximal": min(min(x.o, x.c) for x in base),
-                    }
-                )
+            if ob < 0 and out.c < lo:  # leg-out turun: supply (DBD continuation / RBD reversal)
+                zones.append({"kind": "DBD" if lb < 0 else "RBD", "side": "SELL", "k": k, "distal": hi,
+                              "proximal": min(min(x.o, x.c) for x in base)})
                 break
     return zones
 
 
 class Detector:
-    def __init__(
-        self,
-        candles: list[Candle],
-        tf: str = "M15",
-        strategies: str | list[str] | None = None,
-    ):
+    def __init__(self, candles: list[Candle], tf: str = "M15", strategies: str | list[str] | None = None):
         self.c = candles
         self.tf = tf
         cfg = self.cfg = TIMEFRAMES[tf]
@@ -351,9 +309,7 @@ class Detector:
         self.trend_label = f"Trend {TF_NAMES[cfg.trend]} sehala"
         self.higher_label = f"Trend {TF_NAMES[cfg.higher]} sehala"
         self.ph, self.pl = pivots(candles)
-        self.zones = (
-            base_zones(candles, self.atr) if set(ZONE_KINDS) & set(strategies) else []
-        )
+        self.zones = base_zones(candles, self.atr) if set(ZONE_KINDS) & set(strategies) else []
 
     # ---------------- bantuan
 
@@ -385,11 +341,7 @@ class Detector:
         if h4 is not None and ((h4[0] > h4[1]) if side == "BUY" else (h4[0] < h4[1])):
             hits.append(self.higher_label)
         if r is not None and r1 is not None:
-            if (
-                (40 <= r <= 70 and r > r1)
-                if side == "BUY"
-                else (30 <= r <= 60 and r < r1)
-            ):
+            if (40 <= r <= 70 and r > r1) if side == "BUY" else (30 <= r <= 60 and r < r1):
                 hits.append("RSI momentum " + ("naik" if side == "BUY" else "turun"))
         return hits
 
@@ -401,10 +353,7 @@ class Detector:
     def levels(self, i: int, side: str) -> list[tuple[float, int]]:
         """Level S/R (harga, bilangan sentuhan >= 2) dari kluster swing high + low."""
         a = self.atr[i]
-        pts = sorted(
-            [self.c[p].h for p in self._known(self.ph, i)]
-            + [self.c[p].l for p in self._known(self.pl, i)]
-        )
+        pts = sorted([self.c[p].h for p in self._known(self.ph, i)] + [self.c[p].l for p in self._known(self.pl, i)])
         out, cluster = [], []
         for x in pts:
             if cluster and x - cluster[0] > 0.3 * a:
@@ -444,11 +393,7 @@ class Detector:
         a = self.atr[i]
         for k in range(p2 + 1, i):
             line = y2 + m * (k - p2)
-            if (
-                (self.c[k].c < line - 0.1 * a)
-                if side == "BUY"
-                else (self.c[k].c > line + 0.1 * a)
-            ):
+            if (self.c[k].c < line - 0.1 * a) if side == "BUY" else (self.c[k].c > line + 0.1 * a):
                 return None
         return y2 + m * (i - p2), (p1, y1, p2, y2)
 
@@ -460,11 +405,7 @@ class Detector:
         if not tl:
             return None
         line, pts = tl
-        touch = (
-            c.l <= line + 0.15 * a and c.c > line
-            if side == "BUY"
-            else c.h >= line - 0.15 * a and c.c < line
-        )
+        touch = c.l <= line + 0.15 * a and c.c > line if side == "BUY" else c.h >= line - 0.15 * a and c.c < line
         pat = _pattern(self.c[i - 1], c, side)
         if not (touch and pat):
             return None
@@ -494,15 +435,10 @@ class Detector:
         where = None
         hit = self.touch_level(i - 1, side)
         if hit:
-            where, marks = (
-                ("support" if side == "BUY" else "resistance"),
-                {"level": hit[0]},
-            )
+            where, marks = ("support" if side == "BUY" else "resistance"), {"level": hit[0]}
         else:
             tl = self.trendline(i - 1, side)
-            if tl and (
-                d.l <= tl[0] + 0.15 * a if side == "BUY" else d.h >= tl[0] - 0.15 * a
-            ):
+            if tl and (d.l <= tl[0] + 0.15 * a if side == "BUY" else d.h >= tl[0] - 0.15 * a):
                 where, marks = "trendline", {"line": tl[1]}
         if not where:
             return None
@@ -513,18 +449,8 @@ class Detector:
     @staticmethod
     def _zone_reject(c: Candle, side: str, prox: float, dist: float, a: float) -> bool:
         if side == "BUY":
-            return (
-                c.l <= prox
-                and c.c > c.o
-                and c.c > (prox + dist) / 2
-                and c.l > dist - 0.1 * a
-            )
-        return (
-            c.h >= prox
-            and c.c < c.o
-            and c.c < (prox + dist) / 2
-            and c.h < dist + 0.1 * a
-        )
+            return c.l <= prox and c.c > c.o and c.c > (prox + dist) / 2 and c.l > dist - 0.1 * a
+        return c.h >= prox and c.c < c.o and c.c < (prox + dist) / 2 and c.h < dist + 0.1 * a
 
     def _flip(self, i, side):
         """RBS (resistance jadi support) / SBR: level dipecahkan, kemudian retest + reject."""
@@ -542,31 +468,11 @@ class Detector:
                 broke = (p.c <= lvl < b.c) if side == "BUY" else (b.c < lvl <= p.c)
                 if not broke:
                     continue
-                held = all(
-                    (x.c > lvl) if side == "BUY" else (x.c < lvl)
-                    for x in self.c[j + 1 : i]
-                )
+                held = all((x.c > lvl) if side == "BUY" else (x.c < lvl) for x in self.c[j + 1 : i])
                 if held:
-                    sl = (
-                        min(c.l, lvl) - 0.3 * a
-                        if side == "BUY"
-                        else max(c.h, lvl) + 0.3 * a
-                    )
-                    word = (
-                        "Resistance jadi Support"
-                        if side == "BUY"
-                        else "Support jadi Resistance"
-                    )
-                    return (
-                        pat,
-                        [
-                            f"{word} (disentuh {n}x)",
-                            "Retest level selepas breakout",
-                            pat,
-                        ],
-                        sl,
-                        {"level": lvl},
-                    )
+                    sl = min(c.l, lvl) - 0.3 * a if side == "BUY" else max(c.h, lvl) + 0.3 * a
+                    word = "Resistance jadi Support" if side == "BUY" else "Support jadi Resistance"
+                    return pat, [f"{word} (disentuh {n}x)", "Retest level selepas breakout", pat], sl, {"level": lvl}
                 break
         return None
 
@@ -582,41 +488,24 @@ class Detector:
             if any((x.c < dist) if side == "BUY" else (x.c > dist) for x in between):
                 continue  # zon dah dipecahkan
             # Satu signal sahaja setiap zon: langkau kalau candle sebelum ini dah reject dari zon
-            if any(
-                self._zone_reject(x, side, prox, dist, self.atr[z["k"] + 1 + j] or a)
-                for j, x in enumerate(between)
-                if z["k"] + 1 + j >= z["k"] + 3
-            ):
+            if any(self._zone_reject(x, side, prox, dist, self.atr[z["k"] + 1 + j] or a)
+                   for j, x in enumerate(between) if z["k"] + 1 + j >= z["k"] + 3):
                 continue
             if self._zone_reject(c, side, prox, dist, a):
                 word = "demand" if side == "BUY" else "supply"
                 sl = dist - 0.3 * a if side == "BUY" else dist + 0.3 * a
-                return (
-                    f"Retest zon {word}",
-                    [
-                        f"Zon {word} {z['kind']} belum dipecahkan",
-                        "Candle reject dari zon",
-                    ],
-                    sl,
-                    {"zone": (min(prox, dist), max(prox, dist))},
-                )
+                return (f"Retest zon {word}", [f"Zon {word} {z['kind']} belum dipecahkan",
+                        "Candle reject dari zon"], sl, {"zone": (min(prox, dist), max(prox, dist))})
         return None
 
     def _breakout(self, i, side):
         c, prev, a = self.c[i], self.c[i - 1], self.atr[i]
         rng = c.h - c.l
-        if (
-            rng <= 0
-            or abs(c.c - c.o) < 0.6 * rng
-            or ((c.c <= c.o) if side == "BUY" else (c.c >= c.o))
-        ):
+        if rng <= 0 or abs(c.c - c.o) < 0.6 * rng or ((c.c <= c.o) if side == "BUY" else (c.c >= c.o)):
             return None
         word = "resistance" if side == "BUY" else "support"
-        crossed = [
-            (lv, n)
-            for lv, n in self.levels(i - 1, side)
-            if ((prev.c <= lv < c.c) if side == "BUY" else (c.c < lv <= prev.c))
-        ]
+        crossed = [(lv, n) for lv, n in self.levels(i - 1, side)
+                   if ((prev.c <= lv < c.c) if side == "BUY" else (c.c < lv <= prev.c))]
         if crossed:
             level, n = max(crossed, key=lambda x: x[1])
             label = f"Breakout {word} (disentuh {n}x)"
@@ -635,12 +524,7 @@ class Detector:
         if abs(c.c - level) > 1.0 * a:  # jangan kejar breakout yang dah jauh
             return None
         sl = c.l - 0.3 * a if side == "BUY" else c.h + 0.3 * a
-        return (
-            "Candle breakout",
-            [label, "Candle breakout kuat (badan ≥ 60%)"],
-            sl,
-            {"level": level},
-        )
+        return "Candle breakout", [label, "Candle breakout kuat (badan ≥ 60%)"], sl, {"level": level}
 
     def _pullback(self, i, side):
         c, a = self.c[i], self.atr[i]
@@ -650,21 +534,11 @@ class Detector:
         win = self.c[i - 6 : i + 1]
         prior3 = self.c[i - 3 : i]
         if side == "BUY":
-            ok = (
-                e20 > e50
-                and min(x.l for x in win) <= e20
-                and min(x.c for x in win) >= e50 - 0.5 * a
-                and c.c > e20
-            )
+            ok = e20 > e50 and min(x.l for x in win) <= e20 and min(x.c for x in win) >= e50 - 0.5 * a and c.c > e20
             ok = ok and c.c > max(x.h for x in prior3)
             sl = min(x.l for x in win) - 0.2 * a
         else:
-            ok = (
-                e20 < e50
-                and max(x.h for x in win) >= e20
-                and max(x.c for x in win) <= e50 + 0.5 * a
-                and c.c < e20
-            )
+            ok = e20 < e50 and max(x.h for x in win) >= e20 and max(x.c for x in win) <= e50 + 0.5 * a and c.c < e20
             ok = ok and c.c < min(x.l for x in prior3)
             sl = max(x.h for x in win) + 0.2 * a
         pat = _pattern(self.c[i - 1], c, side)
@@ -689,9 +563,7 @@ class Detector:
         start, end = session_hours()
         if self.cfg.session and not (start <= cur.t.hour < end):
             return []
-        strong = (
-            cur.h - cur.l >= STRONG_CANDLE_ATR * a
-        )  # candle confirmation mesti kuat (kecuali retest zon)
+        strong = cur.h - cur.l >= STRONG_CANDLE_ATR * a  # candle confirmation mesti kuat (kecuali retest zon)
         bias = self.bias(i)
         if not bias:
             return []
@@ -700,14 +572,8 @@ class Detector:
         if scalp and not (SCALPING and self.tf in SCALP_TFS):
             return []
         side = local if scalp else bias
-        funcs = {
-            "TRENDLINE": self._tl,
-            "SR": self._sr,
-            "DOJI": self._doji,
-            "RBS": self._flip,
-            "PULLBACK": self._pullback,
-            "BREAKOUT": self._breakout,
-        }
+        funcs = {"TRENDLINE": self._tl, "SR": self._sr, "DOJI": self._doji, "RBS": self._flip,
+                 "PULLBACK": self._pullback, "BREAKOUT": self._breakout}
         for kind in ZONE_KINDS:
             funcs[kind] = lambda i, s, k=kind: self._zone(i, s, k)
         out = []
@@ -726,9 +592,7 @@ class Detector:
             if scalp:  # lawan trend TF besar: cuma RSI momentum boleh sehala
                 opt = [x for x in opt if x.startswith("RSI")]
                 need, n_opt = min(MIN_CONFLUENCES, 1), 1
-                core = [
-                    f"Trend {self.tf} {side} (scalping lawan {TF_NAMES[self.cfg.trend]})"
-                ] + core
+                core = [f"Trend {self.tf} {side} (scalping lawan {TF_NAMES[self.cfg.trend]})"] + core
             else:
                 need, n_opt = min(MIN_CONFLUENCES, 2), 2
                 core = [self.trend_label] + core
@@ -740,35 +604,17 @@ class Detector:
                 continue
             sign = 1 if side == "BUY" else -1
             r1, r2, r3 = SCALP_R if scalp else NORMAL_R
-            out.append(
-                Signal(
-                    symbol=symbol,
-                    side=side,
-                    time=cur.t.strftime("%Y-%m-%d %H:%M"),
-                    entry=entry,
-                    sl=sl,
-                    tp1=entry + sign * r1 * risk,
-                    tp2=entry + sign * r2 * risk,
-                    grade="A+" if len(opt) == n_opt else "A",
-                    pattern=pattern,
-                    confluences=opt,
-                    index=i,
-                    tp3=entry + sign * r3 * risk,
-                    atr=a,
-                    tf=self.tf,
-                    strategy=name,
-                    core=core,
-                    total=len(core) + n_opt,
-                    marks=marks,
-                    mode="SCALPING" if scalp else "NORMAL",
-                )
-            )
+            out.append(Signal(
+                symbol=symbol, side=side, time=cur.t.strftime("%Y-%m-%d %H:%M"), entry=entry, sl=sl,
+                tp1=entry + sign * r1 * risk, tp2=entry + sign * r2 * risk,
+                grade="A+" if len(opt) == n_opt else "A", pattern=pattern, confluences=opt, index=i,
+                tp3=entry + sign * r3 * risk, atr=a, tf=self.tf, strategy=name, core=core,
+                total=len(core) + n_opt, marks=marks, mode="SCALPING" if scalp else "NORMAL",
+            ))
         return out
 
 
-def scan(
-    candles: list[Candle], symbol: str = "", tf: str = "M15", strategies=None
-) -> list[Signal]:
+def scan(candles: list[Candle], symbol: str = "", tf: str = "M15", strategies=None) -> list[Signal]:
     """Imbas semua candle (untuk backtest) dengan cooldown per strategi + arah."""
     det = Detector(candles, tf, strategies)
     out: list[Signal] = []
@@ -776,7 +622,7 @@ def scan(
     for i in range(len(candles)):
         for s in det.check_all(i, symbol):
             key = (s.strategy, s.side)
-            if i - last.get(key, -(10**9)) > COOLDOWN_BARS:
+            if i - last.get(key, -10**9) > COOLDOWN_BARS:
                 out.append(s)
                 last[key] = i
     return out
@@ -790,31 +636,14 @@ def parse_candles(payload: dict) -> list[Candle]:
         raise RuntimeError(f"Twelve Data error: {payload.get('message', payload)}")
     rows = []
     for v in payload["values"]:
-        t = dt.datetime.strptime(v["datetime"], "%Y-%m-%d %H:%M:%S").replace(
-            tzinfo=dt.timezone.utc
-        )
-        rows.append(
-            Candle(
-                t,
-                float(v["open"]),
-                float(v["high"]),
-                float(v["low"]),
-                float(v["close"]),
-            )
-        )
+        t = dt.datetime.strptime(v["datetime"], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.timezone.utc)
+        rows.append(Candle(t, float(v["open"]), float(v["high"]), float(v["low"]), float(v["close"])))
     rows.sort(key=lambda x: x.t)
     return rows
 
 
-def fetch_candles(
-    symbol: str, interval: str = "15min", size: int = OUTPUT_SIZE
-) -> list[Candle]:
-    params = {
-        "symbol": symbol,
-        "interval": interval,
-        "outputsize": size,
-        "timezone": "UTC",
-    }
+def fetch_candles(symbol: str, interval: str = "15min", size: int = OUTPUT_SIZE) -> list[Candle]:
+    params = {"symbol": symbol, "interval": interval, "outputsize": size, "timezone": "UTC"}
     key = os.environ.get("TWELVEDATA_API_KEY")
     if key:
         params["apikey"] = key
@@ -823,9 +652,7 @@ def fetch_candles(
         return parse_candles(json.loads(resp.read()))
 
 
-def closed_only(
-    candles: list[Candle], now: dt.datetime, minutes: int = 15
-) -> list[Candle]:
+def closed_only(candles: list[Candle], now: dt.datetime, minutes: int = 15) -> list[Candle]:
     step = dt.timedelta(minutes=minutes)
     return [c for c in candles if c.t + step <= now]
 
@@ -852,13 +679,7 @@ def candle_trend(candles: list[Candle]) -> str | None:
 def trend_map(data: dict[str, list[Candle]], now: dt.datetime) -> dict[str, str | None]:
     """Trend M5..D1 dari data yang ada (untuk paparan dalam signal)."""
     out: dict[str, str | None] = {}
-    plan = [
-        ("M5", "5min", 5),
-        ("M15", "5min", 15),
-        ("H1", "1h", 60),
-        ("H4", "1h", 240),
-        ("D1", "1h", DAY),
-    ]
+    plan = [("M5", "5min", 5), ("M15", "5min", 15), ("H1", "1h", 60), ("H4", "1h", 240), ("D1", "1h", DAY)]
     for name, src, m in plan:
         if src in data:
             base = data[src]
@@ -872,13 +693,7 @@ def tf_candles(source: list[Candle], source_min: int, tf: str) -> list[Candle]:
     return source if m == source_min else resample(source, m)
 
 
-def fresh_signals(
-    candles: list[Candle],
-    symbol: str,
-    now: dt.datetime,
-    sent: set[str],
-    tf: str = "M15",
-) -> list[Signal]:
+def fresh_signals(candles: list[Candle], symbol: str, now: dt.datetime, sent: set[str], tf: str = "M15") -> list[Signal]:
     """Semak 2 candle tutup terakhir; pulangkan signal yang masih segar dan belum dihantar."""
     cfg = TIMEFRAMES[tf]
     candles = closed_only(candles, now, cfg.minutes)
@@ -928,20 +743,8 @@ def _decimals(symbol: str) -> int:
 
 BRAND = os.environ.get("SIGNAL_BRAND", "ZIQFX AI SIGNAL")
 HARI = ["ISNIN", "SELASA", "RABU", "KHAMIS", "JUMAAT", "SABTU", "AHAD"]
-BULAN = [
-    "JANUARI",
-    "FEBRUARI",
-    "MAC",
-    "APRIL",
-    "MEI",
-    "JUN",
-    "JULAI",
-    "OGOS",
-    "SEPTEMBER",
-    "OKTOBER",
-    "NOVEMBER",
-    "DISEMBER",
-]
+BULAN = ["JANUARI", "FEBRUARI", "MAC", "APRIL", "MEI", "JUN", "JULAI", "OGOS",
+         "SEPTEMBER", "OKTOBER", "NOVEMBER", "DISEMBER"]
 
 
 def pip_size(symbol: str) -> float:
@@ -978,16 +781,12 @@ def lot_size(symbol: str, sl_pips: float, risk_usd: float = None) -> float:
     risk = RISK_USD if risk_usd is None else risk_usd
     if sl_pips <= 0:
         return 0.01
-    return max(
-        0.01, math.floor(risk / (sl_pips * pip_value_per_lot(symbol)) * 100) / 100
-    )
+    return max(0.01, math.floor(risk / (sl_pips * pip_value_per_lot(symbol)) * 100) / 100)
 
 
 def signal_myt(s: Signal) -> dt.datetime:
     """Masa candle confirmation TUTUP, dalam MYT."""
-    return dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(
-        minutes=TIMEFRAMES[s.tf].minutes, hours=8
-    )
+    return dt.datetime.strptime(s.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=TIMEFRAMES[s.tf].minutes, hours=8)
 
 
 def passed(s: Signal) -> int:
@@ -1035,16 +834,10 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
     ]
     if s.trends:
         icon = {"BUY": "🟢", "SELL": "🔴", None: "⚪"}
-        lines += [
-            "📈 Trend: " + " | ".join(f"{k} {icon[v]}" for k, v in s.trends.items())
-        ]
+        lines += ["📈 Trend: " + " | ".join(f"{k} {icon[v]}" for k, v in s.trends.items())]
     else:
         lines += [f"📈 Trend: {trend_text(s)} sehala"]
-    lines += [
-        f"✅ {e(x)}"
-        for x in s.core + s.confluences
-        if x != s.pattern and not x.startswith("Trend ")
-    ]
+    lines += [f"✅ {e(x)}" for x in s.core + s.confluences if x != s.pattern and not x.startswith("Trend ")]
     if comment:
         lines += [f"🧠 {e(comment.strip()[:300])}"]
     lines += [
@@ -1053,9 +846,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         "✔️ Ikut Entry Zone. Jangan FOMO.",
     ]
     if scalp:
-        lines += [
-            f"⚡ Scalping lawan trend {TF_NAMES[TIMEFRAMES[s.tf].trend]}: ambil untung cepat, lot kecil."
-        ]
+        lines += [f"⚡ Scalping lawan trend {TF_NAMES[TIMEFRAMES[s.tf].trend]}: ambil untung cepat, lot kecil."]
     lines += [
         "✔️ TP1 kena → alih SL ke entry (BE). TP3 kena → SL ke TP2, TP4 open.",
         "✔️ Jaga lot size &amp; risk management.",
@@ -1070,11 +861,7 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
 
 def trend_text(s: Signal) -> str:
     cfg = TIMEFRAMES[s.tf]
-    names = (
-        [TF_NAMES[cfg.higher]]
-        if any(TF_NAMES[cfg.higher] in c for c in s.confluences)
-        else []
-    )
+    names = [TF_NAMES[cfg.higher]] if any(TF_NAMES[cfg.higher] in c for c in s.confluences) else []
     return " + ".join(names + [TF_NAMES[cfg.trend], s.tf])
 
 
@@ -1093,28 +880,14 @@ def open_record(s: Signal, message_id: int | None, number: int = 0) -> dict:
     # Jejak guna candle M5: mula selepas candle signal tutup
     checked = opened + dt.timedelta(minutes=cfg.minutes - 1)
     return {
-        "key": signal_key(s),
-        "symbol": s.symbol,
-        "tf": s.tf,
-        "side": s.side,
-        "entry": s.entry,
-        "sl": s.sl,
-        "tp1": s.tp1,
-        "tp2": s.tp2,
-        "tp3": s.tp3 or s.entry + 3 * (s.tp1 - s.entry),
-        "msg_id": message_id,
-        "number": number,
-        "time": s.time,
-        "stage": 0,
-        "checked": checked.strftime("%Y-%m-%d %H:%M"),
-        "expire_h": expire_hours(s),
-        "mode": s.mode,
+        "key": signal_key(s), "symbol": s.symbol, "tf": s.tf, "side": s.side, "entry": s.entry, "sl": s.sl,
+        "tp1": s.tp1, "tp2": s.tp2, "tp3": s.tp3 or s.entry + 3 * (s.tp1 - s.entry),
+        "msg_id": message_id, "number": number, "time": s.time, "stage": 0,
+        "checked": checked.strftime("%Y-%m-%d %H:%M"), "expire_h": expire_hours(s), "mode": s.mode,
     }
 
 
-def track(
-    rec: dict, candles: list[Candle], now: dt.datetime
-) -> list[tuple[str, float]]:
+def track(rec: dict, candles: list[Candle], now: dt.datetime) -> list[tuple[str, float]]:
     """Gerakkan signal terbuka ikut candle baru. Pulangkan event [(jenis, harga)] dan kemas kini rec.
 
     stage 0: SL asal. TP1 kena -> stage 1 (SL di entry). TP2 kena -> stage 2 (SL di TP1).
@@ -1126,12 +899,7 @@ def track(
     checked = dt.datetime.strptime(rec["checked"], fmt).replace(tzinfo=dt.timezone.utc)
     opened = dt.datetime.strptime(rec["time"], fmt).replace(tzinfo=dt.timezone.utc)
     buy = rec["side"] == "BUY"
-    stops = [
-        ("SL", rec["sl"]),
-        ("BE", rec["entry"]),
-        ("LOCK", rec["tp1"]),
-        ("LOCK2", rec["tp2"]),
-    ]
+    stops = [("SL", rec["sl"]), ("BE", rec["entry"]), ("LOCK", rec["tp1"]), ("LOCK2", rec["tp2"])]
     targets = [("TP1", rec["tp1"]), ("TP2", rec["tp2"]), ("TP3", rec["tp3"])]
     events: list[tuple[str, float]] = []
     for c in candles:
@@ -1155,9 +923,7 @@ def track(
     return events
 
 
-def format_update(
-    rec: dict, kind: str, price: float, when: dt.datetime | None = None
-) -> str:
+def format_update(rec: dict, kind: str, price: float, when: dt.datetime | None = None) -> str:
     """Mesej alert TP/SL gaya channel (HTML), dihantar sebagai reply pada signal asal."""
     sym = rec["symbol"].replace("/", "")
     buy = rec["side"] == "BUY"
@@ -1172,39 +938,16 @@ def format_update(
     runner = rec.get("stage", 0) >= 3
     head, note = {
         "TP1": (f"🎯 {name} HIT TP1 +{p} PIPS {at}", "💡 Alih SL ke entry (BE)."),
-        "TP2": (
-            f"🎯🔥 {name} HIT TP2 +{p} PIPS {at}",
-            "💡 SL dianjak ke TP1, biar run ke TP3.",
-        ),
-        "TP3": (
-            f"🚀 {name} HIT TP3 +{p} PIPS {at}",
-            "🏁 SL dianjak ke TP2. TP4 OPEN, biar baki lari.",
-        ),
-        "SL": (
-            f"🛑 {name} HIT STOP LOSS {p} PIPS {at}",
-            "Signal ditutup. Ikut risk management, tunggu setup seterusnya.",
-        ),
-        "BE": (
-            f"🔒 {name} TUTUP BREAKEVEN {at}",
-            "Harga kembali ke entry. TP1 dah lock.",
-        ),
-        "LOCK": (
-            f"🔒 {name} TUTUP DI TP1 +{p} PIPS {at}",
-            "TP2 dah lock. Signal selesai.",
-        ),
-        "LOCK2": (
-            f"🏁 {name} TP4 DITUTUP +{p} PIPS {at}",
-            "SL di TP2 kena. TP1-TP3 dah lock. Tahniah!",
-        ),
-    }.get(
-        kind,
-        (
-            f"🏁 {name} TP4 DITUTUP {p:+d} PIPS {at}"
-            if runner
-            else f"⏹ {name} TAMAT, TUTUP {p:+d} PIPS {at}",
-            f"Tempoh jejak {hours} jam tamat. Signal selesai.",
-        ),
-    )
+        "TP2": (f"🎯🔥 {name} HIT TP2 +{p} PIPS {at}", "💡 SL dianjak ke TP1, biar run ke TP3."),
+        "TP3": (f"🚀 {name} HIT TP3 +{p} PIPS {at}", "🏁 SL dianjak ke TP2. TP4 OPEN, biar baki lari."),
+        "SL": (f"🛑 {name} HIT STOP LOSS {p} PIPS {at}", "Signal ditutup. Ikut risk management, tunggu setup seterusnya."),
+        "BE": (f"🔒 {name} TUTUP BREAKEVEN {at}", "Harga kembali ke entry. TP1 dah lock."),
+        "LOCK": (f"🔒 {name} TUTUP DI TP1 +{p} PIPS {at}", "TP2 dah lock. Signal selesai."),
+        "LOCK2": (f"🏁 {name} TP4 DITUTUP +{p} PIPS {at}", "SL di TP2 kena. TP1-TP3 dah lock. Tahniah!"),
+    }.get(kind, (
+        f"🏁 {name} TP4 DITUTUP {p:+d} PIPS {at}" if runner else f"⏹ {name} TAMAT, TUTUP {p:+d} PIPS {at}",
+        f"Tempoh jejak {hours} jam tamat. Signal selesai.",
+    ))
     lines = [
         f"🤖🔥 <b>{html.escape(BRAND)} ALERT</b>",
         "",
@@ -1256,10 +999,7 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
     except ImportError:
-        print(
-            "Error: pakej 'matplotlib' tiada. Jalankan: pip install -r telegram_bot/requirements.txt",
-            file=sys.stderr,
-        )
+        print("Error: pakej 'matplotlib' tiada. Jalankan: pip install -r telegram_bot/requirements.txt", file=sys.stderr)
         raise SystemExit(2)
 
     det = Detector(candles, s.tf)
@@ -1274,45 +1014,20 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
         col = up if c.c >= c.o else dn
         ax.vlines(k, c.l, c.h, color=col, linewidth=1)
         ax.add_patch(
-            plt.Rectangle(
-                (k - 0.35, min(c.o, c.c)), 0.7, max(abs(c.c - c.o), 1e-9), color=col
-            )
+            plt.Rectangle((k - 0.35, min(c.o, c.c)), 0.7, max(abs(c.c - c.o), 1e-9), color=col)
         )
     xs = range(len(view))
-    for series, col, lbl in (
-        (det.e20, "#f5c542", "EMA20"),
-        (det.e50, "#4aa3ff", "EMA50"),
-    ):
+    for series, col, lbl in ((det.e20, "#f5c542", "EMA20"), (det.e50, "#4aa3ff", "EMA50")):
         ys = series[start:end]
-        ax.plot(
-            [x for x, y in zip(xs, ys) if y is not None],
-            [y for y in ys if y is not None],
-            color=col,
-            lw=1.2,
-            label=lbl,
-        )
+        ax.plot([x for x, y in zip(xs, ys) if y is not None], [y for y in ys if y is not None], color=col, lw=1.2, label=lbl)
     n = len(view)
     d = _decimals(s.symbol)
-    for price, col, lbl in (
-        (s.entry, "#ffffff", "Entry"),
-        (s.sl, dn, "SL"),
-        (s.tp1, up, "TP1"),
-        (s.tp2, up, "TP2"),
-        (s.tp3, up, "TP3"),
-    ):
+    for price, col, lbl in ((s.entry, "#ffffff", "Entry"), (s.sl, dn, "SL"), (s.tp1, up, "TP1"), (s.tp2, up, "TP2"), (s.tp3, up, "TP3")):
         ax.hlines(price, n - 15, n + 6, color=col, linestyles="--", lw=1)
-        ax.text(
-            n + 6.3, price, f"{lbl} {price:.{d}f}", color=col, va="center", fontsize=8
-        )
-    ax.annotate(
-        "▲" if s.side == "BUY" else "▼",
-        (n - 1, view[-1].l if s.side == "BUY" else view[-1].h),
-        xytext=(0, -14 if s.side == "BUY" else 8),
-        textcoords="offset points",
-        color=up if s.side == "BUY" else dn,
-        ha="center",
-        fontsize=12,
-    )
+        ax.text(n + 6.3, price, f"{lbl} {price:.{d}f}", color=col, va="center", fontsize=8)
+    ax.annotate("▲" if s.side == "BUY" else "▼", (n - 1, view[-1].l if s.side == "BUY" else view[-1].h),
+                xytext=(0, -14 if s.side == "BUY" else 8), textcoords="offset points",
+                color=up if s.side == "BUY" else dn, ha="center", fontsize=12)
     ax.set_xlim(-1, n + 14)
     n0 = start
     if "level" in s.marks:
@@ -1320,19 +1035,12 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
         ax.text(1, s.marks["level"], " S/R", color="#c792ea", va="bottom", fontsize=8)
     if "zone" in s.marks:
         lo_z, hi_z = s.marks["zone"]
-        ax.axhspan(
-            lo_z, hi_z, color="#26a69a" if s.side == "BUY" else "#ef5350", alpha=0.18
-        )
+        ax.axhspan(lo_z, hi_z, color="#26a69a" if s.side == "BUY" else "#ef5350", alpha=0.18)
     if "line" in s.marks:
         p1, y1, p2, y2 = s.marks["line"]
         m = (y2 - y1) / (p2 - p1)
         x0 = max(p1, n0)
-        ax.plot(
-            [x0 - n0, n - 1],
-            [y1 + m * (x0 - p1), y1 + m * (end - 1 - p1)],
-            color="#c792ea",
-            lw=1.4,
-        )
+        ax.plot([x0 - n0, n - 1], [y1 + m * (x0 - p1), y1 + m * (end - 1 - p1)], color="#c792ea", lw=1.4)
     title = f"{s.symbol} {s.tf}  {s.side}  {STRATEGIES.get(s.strategy, s.strategy)}"
     ax.set_title(title, color="white")
     ax.tick_params(colors="#9aa0a6")
@@ -1348,31 +1056,16 @@ def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -
     return path
 
 
-def send_photo(
-    token: str,
-    chat_id: str,
-    photo: Path,
-    caption: str = "",
-    reply_to: int | None = None,
-) -> int | None:
+def send_photo(token: str, chat_id: str, photo: Path, caption: str = "", reply_to: int | None = None) -> int | None:
     boundary = uuid.uuid4().hex
     parts = []
     fields = [("chat_id", chat_id), ("parse_mode", "HTML")]
     if caption:
         fields.append(("caption", caption))
     if reply_to:
-        fields.append(
-            (
-                "reply_parameters",
-                json.dumps(
-                    {"message_id": reply_to, "allow_sending_without_reply": True}
-                ),
-            )
-        )
+        fields.append(("reply_parameters", json.dumps({"message_id": reply_to, "allow_sending_without_reply": True})))
     for name, value in fields:
-        parts.append(
-            f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode()
-        )
+        parts.append(f'--{boundary}\r\nContent-Disposition: form-data; name="{name}"\r\n\r\n{value}\r\n'.encode())
     parts.append(
         f'--{boundary}\r\nContent-Disposition: form-data; name="photo"; filename="chart.png"\r\n'
         "Content-Type: image/png\r\n\r\n".encode()
@@ -1393,21 +1086,12 @@ def send_photo(
     return (result.get("result") or {}).get("message_id")
 
 
-def send_message(
-    token: str,
-    chat_id: str,
-    text: str,
-    reply_to: int | None = None,
-    parse_mode: str | None = None,
-) -> int | None:
+def send_message(token: str, chat_id: str, text: str, reply_to: int | None = None, parse_mode: str | None = None) -> int | None:
     body: dict = {"chat_id": chat_id, "text": text}
     if parse_mode:
         body["parse_mode"] = parse_mode
     if reply_to:
-        body["reply_parameters"] = {
-            "message_id": reply_to,
-            "allow_sending_without_reply": True,
-        }
+        body["reply_parameters"] = {"message_id": reply_to, "allow_sending_without_reply": True}
     req = urllib.request.Request(
         f"https://api.telegram.org/bot{token}/sendMessage",
         data=json.dumps(body).encode(),
@@ -1443,9 +1127,7 @@ def next_number(state: dict, when: dt.datetime) -> int:
 # ---------------------------------------------------------------- sejarah signal + enjin confirmation (shadow)
 
 HISTORY_MAX = int(os.environ.get("SIGNAL_HISTORY_MAX") or "20000")
-_history: list[
-    dict
-] = []  # baris baru untuk signal_state/history.jsonl (ditulis dalam main)
+_history: list[dict] = []  # baris baru untuk signal_state/history.jsonl (ditulis dalam main)
 
 
 def outcome_r(side: str, entry: float, sl: float, events) -> float:
@@ -1467,25 +1149,13 @@ def outcome_r(side: str, entry: float, sl: float, events) -> float:
 
 
 def record_result(kind: str, rec: dict) -> None:
-    _history.append(
-        {
-            "type": kind,
-            "key": rec["key"],
-            "symbol": rec["symbol"],
-            "tf": rec.get("tf"),
-            "side": rec["side"],
-            "time": rec["time"],
-            "entry": rec["entry"],
-            "sl": rec["sl"],
-            "number": rec.get("number"),
-            "score": rec.get("score"),
-            "events": rec.get("hist", []),
-            "r": round(
-                outcome_r(rec["side"], rec["entry"], rec["sl"], rec.get("hist", [])), 3
-            ),
-            "closed": rec.get("checked"),
-        }
-    )
+    _history.append({
+        "type": kind, "key": rec["key"], "symbol": rec["symbol"], "tf": rec.get("tf"), "side": rec["side"],
+        "time": rec["time"], "entry": rec["entry"], "sl": rec["sl"], "number": rec.get("number"),
+        "score": rec.get("score"), "events": rec.get("hist", []),
+        "r": round(outcome_r(rec["side"], rec["entry"], rec["sl"], rec.get("hist", [])), 3),
+        "closed": rec.get("checked"),
+    })
 
 
 def append_history(path: Path, rows: list[dict]) -> None:
@@ -1503,9 +1173,7 @@ def engine_mode() -> str:
     return mode if mode in ("off", "shadow") else "shadow"
 
 
-def engine_frames(
-    data: dict[str, list[Candle]], now: dt.datetime
-) -> dict[str, list[Candle]]:
+def engine_frames(data: dict[str, list[Candle]], now: dt.datetime) -> dict[str, list[Candle]]:
     """Candle tutup setiap TF untuk enjin, tanpa candle palsu hujung minggu."""
     from engine import drop_closed_market
 
@@ -1514,11 +1182,7 @@ def engine_frames(
     if m5:
         out["M5"] = m5
         out["M15"] = closed_only(resample(m5, 15), now, 15)
-    h1 = (
-        drop_closed_market(data["1h"])
-        if data.get("1h")
-        else (closed_only(resample(m5, 60), now, 60) if m5 else [])
-    )
+    h1 = drop_closed_market(data["1h"]) if data.get("1h") else (closed_only(resample(m5, 60), now, 60) if m5 else [])
     if h1:
         out["H1"] = h1
         out["H4"] = closed_only(resample(h1, 240), now, 240)
@@ -1528,47 +1192,20 @@ def engine_frames(
 
 def _compact(ev) -> dict:
     return {
-        "tf": ev.tf,
-        "side": ev.side,
-        "time": ev.time,
-        "price": ev.price,
-        "score": ev.score,
-        "band": ev.band,
-        "condition": ev.condition,
-        "decision": ev.decision,
-        "reasons": ev.reasons,
-        "entry": ev.entry,
-        "sl": ev.sl,
-        "tps": ev.tps,
-        "volatility": ev.volatility,
-        "mtf": ev.mtf,
-        "checks": [
-            [c["name"], c["passed"], c["points"], c["max"], c["detail"]]
-            for c in ev.confirmations
-        ],
+        "tf": ev.tf, "side": ev.side, "time": ev.time, "price": ev.price, "score": ev.score, "band": ev.band,
+        "condition": ev.condition, "decision": ev.decision, "reasons": ev.reasons, "entry": ev.entry, "sl": ev.sl,
+        "tps": ev.tps, "volatility": ev.volatility, "mtf": ev.mtf,
+        "checks": [[c["name"], c["passed"], c["points"], c["max"], c["detail"]] for c in ev.confirmations],
     }
 
 
 def engine_record(symbol: str, ev) -> dict:
     opened = dt.datetime.strptime(ev.time, "%Y-%m-%d %H:%M")
     return {
-        "key": f"{symbol}|{ev.tf}|{ev.side}|{ev.time}",
-        "symbol": symbol,
-        "tf": ev.tf,
-        "side": ev.side,
-        "entry": ev.entry,
-        "sl": ev.sl,
-        "tp1": ev.tps[0],
-        "tp2": ev.tps[1],
-        "tp3": ev.tps[2],
-        "time": ev.time,
-        "stage": 0,
-        "checked": (
-            opened + dt.timedelta(minutes=TIMEFRAMES[ev.tf].minutes - 1)
-        ).strftime("%Y-%m-%d %H:%M"),
-        "expire_h": TIMEFRAMES[ev.tf].expire_h,
-        "score": ev.score,
-        "hist": [],
+        "key": f"{symbol}|{ev.tf}|{ev.side}|{ev.time}", "symbol": symbol, "tf": ev.tf, "side": ev.side,
+        "entry": ev.entry, "sl": ev.sl, "tp1": ev.tps[0], "tp2": ev.tps[1], "tp3": ev.tps[2], "time": ev.time,
+        "stage": 0, "checked": (opened + dt.timedelta(minutes=TIMEFRAMES[ev.tf].minutes - 1)).strftime("%Y-%m-%d %H:%M"),
+        "expire_h": TIMEFRAMES[ev.tf].expire_h, "score": ev.score, "hist": [],
     }
 
 
@@ -1578,17 +1215,12 @@ def format_engine_message(ev, symbol: str, shadow: bool = True) -> str:
     sym = symbol.replace("/", "")
     e = html.escape
     buy = ev.side == "BUY"
-    myt = dt.datetime.strptime(ev.time, "%Y-%m-%d %H:%M") + dt.timedelta(
-        minutes=TIMEFRAMES[ev.tf].minutes, hours=8
-    )
+    myt = dt.datetime.strptime(ev.time, "%Y-%m-%d %H:%M") + dt.timedelta(minutes=TIMEFRAMES[ev.tf].minutes, hours=8)
     risk = abs(ev.entry - ev.sl)
     rp = pips(symbol, risk)
     zone = pip_size(symbol) * ZONE_PIPS / 2
     sign = 1 if buy else -1
-    tp = [
-        (t, pips(symbol, sign * (t - ev.entry)), abs(t - ev.entry) / risk)
-        for t in ev.tps
-    ]
+    tp = [(t, pips(symbol, sign * (t - ev.entry)), abs(t - ev.entry) / risk) for t in ev.tps]
     checks = {c["name"]: c for c in ev.confirmations}
 
     def row(icon: str, label: str, name: str) -> str:
@@ -1607,10 +1239,8 @@ def format_engine_message(ev, symbol: str, shadow: bool = True) -> str:
         f"🎯 Entry Zone: {ev.entry - zone:.{d}f} – {ev.entry + zone:.{d}f}",
         f"🛑 Stop Loss: {ev.sl:.{d}f} (-{rp} pips)",
     ]
-    lines += [
-        f"{m} TP{n}: {t:.{d}f} (+{p} pips, 1:{rr:g})"
-        for n, (m, (t, p, rr)) in enumerate(zip(("🥇", "🥈", "🥉"), tp), start=1)
-    ]
+    lines += [f"{m} TP{n}: {t:.{d}f} (+{p} pips, 1:{rr:g})" for n, (m, (t, p, rr)) in
+              enumerate(zip(("🥇", "🥈", "🥉"), tp), start=1)]
     lines += [
         "🏁 TP4: OPEN / TRAILING STOP (SL ikut TP sebelumnya)",
         f"⚖️ Risk:Reward 1:{tp[0][2]:g} / 1:{tp[1][2]:g} / 1:{tp[2][2]:g} | 💼 Lot (risk ${RISK_USD:g}): {lot_size(symbol, rp):.2f}",
@@ -1634,14 +1264,8 @@ def format_engine_message(ev, symbol: str, shadow: bool = True) -> str:
     return "\n".join(lines)
 
 
-def run_engine(
-    state: dict,
-    symbol: str,
-    data: dict[str, list[Candle]],
-    now: dt.datetime,
-    tfs: list[str],
-    dry_run: bool,
-) -> int:
+def run_engine(state: dict, symbol: str, data: dict[str, list[Candle]], now: dt.datetime, tfs: list[str],
+               dry_run: bool) -> int:
     """Mod shadow: nilai candle tutup terkini dengan enjin baru, rekod keputusan, jejak hasil. Tak hantar ke group."""
     from engine import Engine, build_markets
     from engine.config import from_env
@@ -1653,9 +1277,7 @@ def run_engine(
         for rec in state.get("engine_open", []):
             if rec["symbol"] == symbol:
                 events = track(rec, data["5min"], now)
-                rec["hist"] = rec.get("hist", []) + [
-                    [k, round(p, 5)] for k, p in events
-                ]
+                rec["hist"] = rec.get("hist", []) + [[k, round(p, 5)] for k, p in events]
                 if rec.get("closed"):
                     record_result("engine_result", rec)
                     continue
@@ -1672,9 +1294,7 @@ def run_engine(
             continue
         step = dt.timedelta(minutes=TIMEFRAMES[tf].minutes)
         for i in range(max(2, len(mk) - 2), len(mk)):
-            if now - (mk.candles[i].t + step) > dt.timedelta(
-                minutes=TIMEFRAMES[tf].max_age
-            ):
+            if now - (mk.candles[i].t + step) > dt.timedelta(minutes=TIMEFRAMES[tf].max_age):
                 continue
             for side in eng.triggers(tf, i):
                 ev = eng.evaluate(tf, i, side)
@@ -1685,26 +1305,12 @@ def run_engine(
                 if ev.is_signal:
                     eng.accept(ev, mem)
                 day = stats.setdefault(ev.time[:10], {})
-                tag = (
-                    "SIGNAL"
-                    if ev.is_signal
-                    else (
-                        ev.reasons[0].split(" (")[0].split(":")[0]
-                        if ev.reasons
-                        else "?"
-                    )
-                )
+                tag = "SIGNAL" if ev.is_signal else (ev.reasons[0].split(" (")[0].split(":")[0] if ev.reasons else "?")
                 day[tag] = day.get(tag, 0) + 1
                 # rekod signal + calon hampir lulus (skor >= weak); kiraan semua calon dalam stats
                 if ev.is_signal or ev.score >= cfg.weak:
-                    _history.append(
-                        {
-                            "type": "engine_eval",
-                            "symbol": symbol,
-                            "at": now.isoformat(timespec="minutes"),
-                            **_compact(ev),
-                        }
-                    )
+                    _history.append({"type": "engine_eval", "symbol": symbol, "at": now.isoformat(timespec="minutes"),
+                                     **_compact(ev)})
                 if not ev.is_signal:
                     continue
                 state.setdefault("engine_open", []).append(engine_record(symbol, ev))
@@ -1713,12 +1319,7 @@ def run_engine(
                     print(f"[engine shadow]\n{text}\n")
                 elif preview:
                     try:
-                        send_message(
-                            os.environ["TELEGRAM_BOT_TOKEN"],
-                            preview,
-                            text,
-                            parse_mode="HTML",
-                        )
+                        send_message(os.environ["TELEGRAM_BOT_TOKEN"], preview, text, parse_mode="HTML")
                     except Exception as exc:  # noqa: BLE001
                         print(f"Error hantar preview enjin: {exc}", file=sys.stderr)
                         errors += 1
@@ -1729,9 +1330,8 @@ def run_engine(
     return errors
 
 
-def update_open_signals(
-    state: dict, symbol: str, candles: list[Candle], now: dt.datetime, dry_run: bool
-) -> int:
+
+def update_open_signals(state: dict, symbol: str, candles: list[Candle], now: dt.datetime, dry_run: bool) -> int:
     """Hantar update TP/SL (reply pada mesej signal asal). Pulangkan bilangan error."""
     errors = 0
     keep = []
@@ -1741,22 +1341,15 @@ def update_open_signals(
             continue
         snapshot = dict(rec)
         events = track(rec, candles, now)
-        rec["hist"] = rec.get("hist", []) + [
-            [k, round(p, 5)] for k, p in events
-        ]  # list baru: snapshot kekal
+        rec["hist"] = rec.get("hist", []) + [[k, round(p, 5)] for k, p in events]  # list baru: snapshot kekal
         try:
             for kind, price in events:
                 text = format_update(rec, kind, price)
                 if dry_run:
                     print(f"[update] {text}")
                 else:
-                    send_message(
-                        os.environ["TELEGRAM_BOT_TOKEN"],
-                        os.environ["TELEGRAM_SIGNAL_CHAT_ID"],
-                        text,
-                        rec.get("msg_id"),
-                        parse_mode="HTML",
-                    )
+                    send_message(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], text,
+                                 rec.get("msg_id"), parse_mode="HTML")
         except Exception as exc:  # noqa: BLE001
             print(f"Error update {rec['key']}: {exc}", file=sys.stderr)
             errors += 1
@@ -1771,9 +1364,7 @@ def update_open_signals(
 
 def conflicts(state: dict, s: Signal) -> bool:
     """Elak hantar arah bertentangan bila masih ada signal terbuka untuk pair yang sama."""
-    return any(
-        r["symbol"] == s.symbol and r["side"] != s.side for r in state.get("open", [])
-    )
+    return any(r["symbol"] == s.symbol and r["side"] != s.side for r in state.get("open", []))
 
 
 def token_shape(token: str) -> str:
@@ -1782,27 +1373,21 @@ def token_shape(token: str) -> str:
 
     ok = bool(re.fullmatch(r"\d{8,12}:[A-Za-z0-9_-]{30,40}", token))
     head, _, tail = token.partition(":")
-    return (
-        f"Bentuk token: {len(token)} aksara, sebelum ':' {len(head)} aksara "
-        f"({'nombor' if head.isdigit() else 'BUKAN nombor'}), selepas ':' {len(tail)} aksara; "
-        f"format {'nampak betul' if ok else 'SALAH'}"
-    )
+    return (f"Bentuk token: {len(token)} aksara, sebelum ':' {len(head)} aksara "
+            f"({'nombor' if head.isdigit() else 'BUKAN nombor'}), selepas ':' {len(tail)} aksara; "
+            f"format {'nampak betul' if ok else 'SALAH'}")
 
 
 def chat_id_shape(chat_id: str) -> str:
     ok = chat_id.startswith("-100") and chat_id[1:].isdigit()
-    return (
-        f"Bentuk Chat ID: {len(chat_id)} aksara, mula '{chat_id[:4]}'; "
-        f"{'nampak macam ID group' if ok else 'BUKAN bentuk ID supergroup (-100...)'}"
-    )
+    return (f"Bentuk Chat ID: {len(chat_id)} aksara, mula '{chat_id[:4]}'; "
+            f"{'nampak macam ID group' if ok else 'BUKAN bentuk ID supergroup (-100...)'}")
 
 
 def list_bot_chats(token: str) -> list[str]:
     """Senarai group/channel yang bot nampak dalam getUpdates (untuk cari Chat ID betul)."""
     try:
-        with urllib.request.urlopen(
-            f"https://api.telegram.org/bot{token}/getUpdates", timeout=30
-        ) as r:
+        with urllib.request.urlopen(f"https://api.telegram.org/bot{token}/getUpdates", timeout=30) as r:
             updates = json.loads(r.read()).get("result", [])
     except Exception as e:  # noqa: BLE001
         return [f"getUpdates gagal: {e}"]
@@ -1813,21 +1398,15 @@ def list_bot_chats(token: str) -> list[str]:
             if chat and chat.get("type") != "private":
                 chats[chat["id"]] = chat.get("title", "")
     if not chats:
-        return [
-            "Bot tak nampak mana-mana group. Buang & add semula bot ke group, hantar /start dalam group, kemudian cuba lagi."
-        ]
-    return ["Group yang bot nampak (guna ID ini):"] + [
-        f"  {cid}  {title}" for cid, title in chats.items()
-    ]
+        return ["Bot tak nampak mana-mana group. Buang & add semula bot ke group, hantar /start dalam group, kemudian cuba lagi."]
+    return ["Group yang bot nampak (guna ID ini):"] + [f"  {cid}  {title}" for cid, title in chats.items()]
 
 
 def test_telegram(token: str, chat_id: str) -> int:
     """Hantar 1 mesej test supaya token + Chat ID boleh disahkan tanpa tunggu signal."""
     brand = os.environ.get("SIGNAL_BRAND") or "ZIQFX AI SIGNAL"
     try:
-        send_message(
-            token, chat_id, f"✅ Test {brand}: bot berjaya hantar ke group ini."
-        )
+        send_message(token, chat_id, f"✅ Test {brand}: bot berjaya hantar ke group ini.")
     except urllib.error.HTTPError as e:
         detail = e.read().decode(errors="replace")
         print(f"Error: Telegram tolak ({e.code}): {detail}", file=sys.stderr)
@@ -1847,21 +1426,15 @@ def test_telegram(token: str, chat_id: str) -> int:
 DEMO_HEADER = "🧪 <b>DEMO SIGNAL — CONTOH SAHAJA, JANGAN ENTRY</b>\nSetup yang dah lepas, untuk tunjuk format signal.\n\n"
 
 
-def latest_past_signal(
-    data: dict[str, list[Candle]], symbol: str, now: dt.datetime
-) -> tuple[Signal, list[Candle]] | None:
+def latest_past_signal(data: dict[str, list[Candle]], symbol: str, now: dt.datetime) -> tuple[Signal, list[Candle]] | None:
     """Setup sebenar paling baru (mana-mana TF) dari data sedia ada, untuk demo."""
     best = None
     for tf, cfg in TIMEFRAMES.items():
         if cfg.source not in data:
             continue
-        candles = closed_only(
-            tf_candles(data[cfg.source], SOURCE_MIN[cfg.source], tf), now, cfg.minutes
-        )
+        candles = closed_only(tf_candles(data[cfg.source], SOURCE_MIN[cfg.source], tf), now, cfg.minutes)
         sigs = scan(candles, symbol, tf)
-        if sigs and (
-            best is None or candles[sigs[-1].index].t > best[1][best[0].index].t
-        ):
+        if sigs and (best is None or candles[sigs[-1].index].t > best[1][best[0].index].t):
             best = (sigs[-1], candles)
     return best
 
@@ -1869,10 +1442,7 @@ def latest_past_signal(
 def demo_signal(symbol: str, chart_dir: Path, dry_run: bool = False) -> int:
     now = dt.datetime.now(dt.timezone.utc)
     try:
-        data = {
-            src: closed_only(fetch_candles(symbol, src), now, SOURCE_MIN[src])
-            for src in ("5min", "1h")
-        }
+        data = {src: closed_only(fetch_candles(symbol, src), now, SOURCE_MIN[src]) for src in ("5min", "1h")}
     except Exception as exc:  # noqa: BLE001
         print(f"Error data: {exc}", file=sys.stderr)
         return 1
@@ -1884,19 +1454,12 @@ def demo_signal(symbol: str, chart_dir: Path, dry_run: bool = False) -> int:
     s.trends = trend_map(data, now)
     chart_dir.mkdir(parents=True, exist_ok=True)
     chart = render_chart(candles, s, chart_dir / "demo.png")
-    text = DEMO_HEADER + format_message(s, "", 0).replace(
-        "SIGNAL KE-0 ", "SIGNAL DEMO "
-    ).replace("#AISIGNAL", "#AISIGNAL #DEMO")
+    text = DEMO_HEADER + format_message(s, "", 0).replace("SIGNAL KE-0 ", "SIGNAL DEMO ").replace("#AISIGNAL", "#AISIGNAL #DEMO")
     if dry_run:
         print(text, f"\n[chart: {chart}]")
         return 0
     try:
-        post_signal(
-            os.environ["TELEGRAM_BOT_TOKEN"],
-            os.environ["TELEGRAM_SIGNAL_CHAT_ID"],
-            chart,
-            text,
-        )
+        post_signal(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, text)
     except Exception as exc:  # noqa: BLE001
         print(f"Error: Telegram gagal: {exc}", file=sys.stderr)
         return 1
@@ -1906,30 +1469,14 @@ def demo_signal(symbol: str, chart_dir: Path, dry_run: bool = False) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument(
-        "--dry-run", action="store_true", help="cetak signal + simpan chart, tak hantar"
-    )
-    parser.add_argument(
-        "--symbols", default=os.environ.get("SIGNAL_SYMBOLS", "XAU/USD")
-    )
-    parser.add_argument(
-        "--timeframes", default=os.environ.get("SIGNAL_TIMEFRAMES", "M5,M15,H1,H4")
-    )
-    parser.add_argument(
-        "--state-file",
-        default=os.environ.get("SIGNAL_STATE_FILE", "signal_state/state.json"),
-    )
+    parser.add_argument("--dry-run", action="store_true", help="cetak signal + simpan chart, tak hantar")
+    parser.add_argument("--symbols", default=os.environ.get("SIGNAL_SYMBOLS", "XAU/USD"))
+    parser.add_argument("--timeframes", default=os.environ.get("SIGNAL_TIMEFRAMES", "M5,M15,H1,H4"))
+    parser.add_argument("--state-file", default=os.environ.get("SIGNAL_STATE_FILE", "signal_state/state.json"))
     parser.add_argument("--chart-dir", default="signal_charts")
-    parser.add_argument(
-        "--test-telegram",
-        action="store_true",
-        help="hantar 1 mesej test ke group, kemudian keluar",
-    )
-    parser.add_argument(
-        "--demo-signal",
-        action="store_true",
-        help="hantar 1 contoh signal (setup lepas, label DEMO) ke group; tak dijejak",
-    )
+    parser.add_argument("--test-telegram", action="store_true", help="hantar 1 mesej test ke group, kemudian keluar")
+    parser.add_argument("--demo-signal", action="store_true",
+                        help="hantar 1 contoh signal (setup lepas, label DEMO) ke group; tak dijejak")
     args = parser.parse_args(argv)
     # Secret yang di-paste dengan Enter/space di hujung akan rosakkan URL Telegram
     for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_SIGNAL_CHAT_ID", "TWELVEDATA_API_KEY"):
@@ -1939,29 +1486,17 @@ def main(argv: list[str] | None = None) -> int:
     tfs = [x.strip().upper() for x in args.timeframes.split(",") if x.strip()]
     bad = [x for x in tfs if x not in TIMEFRAMES]
     if bad:
-        print(
-            f"Error: timeframe tak disokong: {', '.join(bad)} (pilih {', '.join(TIMEFRAMES)})",
-            file=sys.stderr,
-        )
+        print(f"Error: timeframe tak disokong: {', '.join(bad)} (pilih {', '.join(TIMEFRAMES)})", file=sys.stderr)
         return 2
     if not args.dry_run:
-        missing = [
-            k
-            for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_SIGNAL_CHAT_ID")
-            if not os.environ.get(k)
-        ]
+        missing = [k for k in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_SIGNAL_CHAT_ID") if not os.environ.get(k)]
         if missing:
             print(f"Error: env tiada: {', '.join(missing)}", file=sys.stderr)
             return 2
     if args.demo_signal:
-        return demo_signal(
-            args.symbols.split(",")[0].strip(), Path(args.chart_dir), args.dry_run
-        )
+        return demo_signal(args.symbols.split(",")[0].strip(), Path(args.chart_dir), args.dry_run)
     if args.test_telegram:
-        return test_telegram(
-            os.environ.get("TELEGRAM_BOT_TOKEN", ""),
-            os.environ.get("TELEGRAM_SIGNAL_CHAT_ID", ""),
-        )
+        return test_telegram(os.environ.get("TELEGRAM_BOT_TOKEN", ""), os.environ.get("TELEGRAM_SIGNAL_CHAT_ID", ""))
 
     state_path = Path(args.state_file)
     state = load_state(state_path)
@@ -1977,42 +1512,28 @@ def main(argv: list[str] | None = None) -> int:
         data: dict[str, list[Candle]] = {}
         for src in sorted(sources):
             try:
-                data[src] = closed_only(
-                    fetch_candles(symbol, src), now, SOURCE_MIN[src]
-                )
+                data[src] = closed_only(fetch_candles(symbol, src), now, SOURCE_MIN[src])
             except Exception as exc:  # noqa: BLE001
                 print(f"Error {symbol} {src}: {exc}", file=sys.stderr)
                 errors += 1
         if "5min" in data:
-            errors += update_open_signals(
-                state, symbol, data["5min"], now, args.dry_run
-            )
+            errors += update_open_signals(state, symbol, data["5min"], now, args.dry_run)
         found = 0
         trends = trend_map(data, now)
         for tf in tfs:
             cfg = TIMEFRAMES[tf]
             if cfg.source not in data:
                 continue
-            candles = closed_only(
-                tf_candles(data[cfg.source], SOURCE_MIN[cfg.source], tf),
-                now,
-                cfg.minutes,
-            )
+            candles = closed_only(tf_candles(data[cfg.source], SOURCE_MIN[cfg.source], tf), now, cfg.minutes)
             for s in fresh_signals(candles, symbol, now, sent, tf):
                 if conflicts(state, s):
-                    print(
-                        f"Langkau {signal_key(s)}: ada signal arah bertentangan masih terbuka"
-                    )
+                    print(f"Langkau {signal_key(s)}: ada signal arah bertentangan masih terbuka")
                     sent.add(signal_key(s))
                     state.setdefault("sent", []).append(signal_key(s))
                     continue
                 found += 1
                 s.trends = trends
-                chart = render_chart(
-                    candles,
-                    s,
-                    chart_dir / f"{symbol.replace('/', '')}_{tf}_{s.index}.png",
-                )
+                chart = render_chart(candles, s, chart_dir / f"{symbol.replace('/', '')}_{tf}_{s.index}.png")
                 number = next_number(state, signal_myt(s))
                 caption = format_message(s, claude_comment(s), number)
                 if args.dry_run:
@@ -2020,15 +1541,8 @@ def main(argv: list[str] | None = None) -> int:
                     state.setdefault("open", []).append(open_record(s, None, number))
                 else:
                     try:
-                        msg_id = post_signal(
-                            os.environ["TELEGRAM_BOT_TOKEN"],
-                            os.environ["TELEGRAM_SIGNAL_CHAT_ID"],
-                            chart,
-                            caption,
-                        )
-                        state.setdefault("open", []).append(
-                            open_record(s, msg_id, number)
-                        )
+                        msg_id = post_signal(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"], chart, caption)
+                        state.setdefault("open", []).append(open_record(s, msg_id, number))
                     except Exception as exc:  # noqa: BLE001
                         print(f"Error hantar {signal_key(s)}: {exc}", file=sys.stderr)
                         state["count"][signal_myt(s).strftime("%Y-%m")] -= 1
@@ -2038,14 +1552,10 @@ def main(argv: list[str] | None = None) -> int:
                 sent.add(signal_key(s))
                 state.setdefault("sent", []).append(signal_key(s))
         if not found:
-            print(
-                f"{symbol}: tiada setup ({', '.join(t for t in tfs if TIMEFRAMES[t].source in data)})"
-            )
+            print(f"{symbol}: tiada setup ({', '.join(t for t in tfs if TIMEFRAMES[t].source in data)})")
         if engine_mode() == "shadow" and data:
             try:
-                run_engine(
-                    state, symbol, data, now, tfs, args.dry_run
-                )  # error enjin tak gagalkan run
+                run_engine(state, symbol, data, now, tfs, args.dry_run)  # error enjin tak gagalkan run
             except Exception as exc:  # noqa: BLE001  enjin shadow tak boleh ganggu signal live
                 print(f"Error enjin shadow {symbol}: {exc}", file=sys.stderr)
 

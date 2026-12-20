@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import auto_signal as A
 
 
+
 def simulate(candles: list[A.Candle], s: A.Signal) -> dict:
     """Pulangkan hasil dalam R untuk 2 cara urus: fixed TP2 dan TP1+BE."""
     hold = A.expire_hours(s) * 60 // A.TIMEFRAMES[s.tf].minutes
@@ -68,15 +69,7 @@ def report(symbol: str, candles: list[A.Candle], tf: str = "M15") -> dict:
     sigs = [s for s in A.scan(candles, symbol, tf) if s.index < len(candles) - 1]
     res = [simulate(candles, s) for s in sigs]
     days = max(1, len({c.t.date() for c in candles}))
-    out = {
-        "symbol": symbol,
-        "tf": tf,
-        "bars": len(candles),
-        "signals_per_day": round(len(sigs) / days, 2),
-        "from": str(candles[0].t),
-        "to": str(candles[-1].t),
-        "signals": len(sigs),
-    }
+    out = {"symbol": symbol, "tf": tf, "bars": len(candles), "signals_per_day": round(len(sigs) / days, 2), "from": str(candles[0].t), "to": str(candles[-1].t), "signals": len(sigs)}
     for k in ("fixed_2r", "tp1_be"):
         rs = [r[k] for r in res]
         wins = sum(1 for r in rs if r > 0)
@@ -90,11 +83,8 @@ def report(symbol: str, candles: list[A.Candle], tf: str = "M15") -> dict:
         rs = [r["fixed_2r"] for s, r in zip(sigs, res) if s.strategy == name]
         if rs:
             wins = sum(1 for r in rs if r > 0)
-            out["by_strategy"][name] = {
-                "n": len(rs),
-                "win_rate": round(wins / len(rs) * 100, 1),
-                "total_R": round(sum(rs), 2),
-            }
+            out["by_strategy"][name] = {"n": len(rs), "win_rate": round(wins / len(rs) * 100, 1),
+                                        "total_R": round(sum(rs), 2)}
     return out
 
 
@@ -111,24 +101,12 @@ def main(argv: list[str] | None = None) -> int:
                 payload = json.loads(Path(f).read_text())
                 src = A.parse_candles(payload)
                 step = int((src[1].t - src[0].t).total_seconds() // 60)
-                results.append(
-                    report(
-                        payload.get("meta", {}).get("symbol", f),
-                        A.tf_candles(src, step, args.tf),
-                        args.tf,
-                    )
-                )
+                results.append(report(payload.get("meta", {}).get("symbol", f), A.tf_candles(src, step, args.tf), args.tf))
         else:
             cfg = A.TIMEFRAMES[args.tf]
             for sym in args.symbols.split(","):
                 src = A.fetch_candles(sym.strip(), cfg.source, 5000)
-                results.append(
-                    report(
-                        sym.strip(),
-                        A.tf_candles(src, A.SOURCE_MIN[cfg.source], args.tf),
-                        args.tf,
-                    )
-                )
+                results.append(report(sym.strip(), A.tf_candles(src, A.SOURCE_MIN[cfg.source], args.tf), args.tf))
     except Exception as exc:  # noqa: BLE001
         print(f"Error: {exc}", file=sys.stderr)
         return 1

@@ -160,9 +160,7 @@ def main(argv: list[str] | None = None) -> int:
         if k in os.environ:
             os.environ[k] = os.environ[k].strip()
 
-    required = ["ANTHROPIC_API_KEY"] + (
-        [] if args.dry_run else ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"]
-    )
+    required = ["ANTHROPIC_API_KEY"] + ([] if args.dry_run else ["TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID"])
     missing = [k for k in required if not os.environ.get(k)]
     if missing:
         print(f"Error: env tiada: {', '.join(missing)}", file=sys.stderr)
@@ -174,11 +172,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.dry_run:
             print(message)
         else:
-            send_telegram(
-                os.environ["TELEGRAM_BOT_TOKEN"],
-                os.environ["TELEGRAM_CHAT_ID"],
-                message,
-            )
+            send_telegram(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_CHAT_ID"], message)
             print(f"Dihantar: {topic}")
     except Exception as exc:  # noqa: BLE001
         print(f"Error: {exc}", file=sys.stderr)
