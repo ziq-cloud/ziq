@@ -1,0 +1,39 @@
+name: Telegram laporan mingguan signal
+
+on:
+  schedule:
+    - cron: "13 2 * * 6" # Sabtu 10:13 pagi MYT (selepas market tutup Jumaat malam)
+  workflow_dispatch:
+    inputs:
+      preview:
+        description: "Cetak dalam log sahaja (tak hantar ke group)"
+        type: boolean
+        default: true
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # Baca sahaja state + sejarah terkini dari bot signal (tak disimpan semula)
+      - uses: actions/cache/restore@v4
+        with:
+          path: signal_state
+          key: signal-state-weekly-${{ github.run_id }}
+          restore-keys: signal-state-
+      - name: Hantar laporan mingguan
+        run: |
+          if [ "${{ inputs.preview }}" = "true" ]; then
+            exec python telegram_bot/auto_signal.py --weekly-report --dry-run
+          fi
+          exec python telegram_bot/auto_signal.py --weekly-report
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_SIGNAL_CHAT_ID: ${{ secrets.TELEGRAM_SIGNAL_CHAT_ID }}
+          SIGNAL_BRAND: ${{ vars.SIGNAL_BRAND || 'ZIQFX AI SIGNAL' }}
