@@ -1,13 +1,19 @@
 name: Telegram daily trader motivation
 
+# Pencetus UTAMA: cron-job.org panggil workflow_dispatch tepat 7:30 pagi MYT dengan
+# inputs.source = "cron" (lihat telegram_bot/README.md). Jadual GitHub di bawah hanya
+# CADANGAN: GitHub selalu mulakan jadual 1-3 jam lewat, jadi ia cuma post kalau post
+# hari ini belum dihantar.
 on:
   schedule:
-    # GitHub biasanya mulakan jadual ~1 jam lewat (run sebenar 8:22-8:37 pagi untuk cron 7:30).
-    # Cron utama 6:30 pagi MYT supaya post sampai lebih kurang 7:30 pagi.
-    - cron: "30 22 * * *"
-    # Cadangan 7:30 pagi MYT: hanya post kalau run utama hari ini tak jalan (GitHub kadang skip).
-    - cron: "30 23 * * *"
-  workflow_dispatch: {}
+    - cron: "45 23 * * *" # 7:45 pagi MYT (cadangan)
+  workflow_dispatch:
+    inputs:
+      source:
+        description: "manual = sentiasa post; cron = langkau kalau hari ini dah post"
+        type: choice
+        options: [manual, cron]
+        default: manual
 
 # Elak dua run serentak hantar post yang sama
 concurrency:
@@ -18,29 +24,44 @@ jobs:
   post:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      AUTO: ${{ github.event_name == 'schedule' || inputs.source == 'cron' }}
     steps:
       - id: day
         run: echo "date=$(TZ=Asia/Kuala_Lumpur date +%F)" >> "$GITHUB_OUTPUT"
-      # Tanda "dah post hari ini" supaya jadual cadangan tak post kali kedua
+      # Tanda "dah post hari ini" supaya run auto kedua tak post lagi
       - id: sent
         uses: actions/cache/restore@v4
         with:
           path: motivation_sent
           key: motivation-sent-${{ steps.day.outputs.date }}
           lookup-only: true
-      - if: steps.sent.outputs.cache-hit == 'true' && github.event_name == 'schedule'
-        run: echo "Post hari ini dah dihantar, langkau."
-      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+      - id: go
+        run: |
+          if [ "$AUTO" = "true" ] && [ "${{ steps.sent.outputs.cache-hit }}" = "true" ]; then
+            echo "Post hari ini dah dihantar, langkau."; echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.go.outputs.run == 'true'
         uses: actions/checkout@v4
-      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+      - if: steps.go.outputs.run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
-        run: pip install "anthropic>=2.14,<3"
-      - if: steps.sent.outputs.cache-hit != 'true' || github.event_name != 'schedule'
+      - if: steps.go.outputs.run == 'true'
+        run: pip install "anthropic>=2.14,<3" "pillow>=10.1,<13"
+      # Sejarah 60 post lepas supaya Claude tak ulang ayat yang sama
+      - if: steps.go.outputs.run == 'true'
+        uses: actions/cache/restore@v4
+        with:
+          path: motivation_state
+          key: motivation-history-${{ github.run_id }}
+          restore-keys: motivation-history-
+      - if: steps.go.outputs.run == 'true'
         run: python telegram_bot/daily_motivation.py
         env:
+          MOTIVATION_HISTORY_FILE: motivation_state/history.json
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -48,10 +69,25 @@ jobs:
           # Lebih dari satu channel: pisahkan dengan koma, atau guna variable _2.
           TELEGRAM_MOTIVATION_CHAT_ID: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID || secrets.TELEGRAM_MOTIVATION_CHAT_ID }}
           TELEGRAM_MOTIVATION_CHAT_ID_2: ${{ vars.TELEGRAM_MOTIVATION_CHAT_ID_2 || secrets.TELEGRAM_MOTIVATION_CHAT_ID_2 }}
-      - if: steps.sent.outputs.cache-hit != 'true'
+      - if: steps.go.outputs.run == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: motivation_state
+          key: motivation-history-${{ github.run_id }}
+      - if: steps.go.outputs.run == 'true' && steps.sent.outputs.cache-hit != 'true'
         run: mkdir -p motivation_sent && date -u > motivation_sent/at.txt
-      - if: steps.sent.outputs.cache-hit != 'true'
+      - if: steps.go.outputs.run == 'true' && steps.sent.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: motivation_sent
           key: motivation-sent-${{ steps.day.outputs.date }}
+      # Amaran peribadi di Telegram kalau post gagal (set Variable TELEGRAM_ADMIN_CHAT_ID)
+      - if: failure()
+        run: |
+          [ -z "$ADMIN" ] && { echo "TELEGRAM_ADMIN_CHAT_ID tiada, tiada amaran"; exit 0; }
+          curl -sS --max-time 20 -o /dev/null "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${ADMIN}" \
+            --data-urlencode "text=⚠️ Post ayat semangat GAGAL (${{ steps.day.outputs.date }}). Semak: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN: ${{ vars.TELEGRAM_ADMIN_CHAT_ID || secrets.TELEGRAM_ADMIN_CHAT_ID }}

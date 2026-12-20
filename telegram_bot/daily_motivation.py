@@ -12,6 +12,10 @@ Env:
   TELEGRAM_MOTIVATION_CHAT_ID_2  pilihan: channel kedua
   ANTHROPIC_API_KEY            pilihan: tanpanya guna senarai simpanan
 
+Ciri lain: gambar quote (hari biasa), poll mingguan (Sabtu), news high impact minggu
+ini (Ahad), post hari istimewa (special_days.py), dan sejarah ayat supaya Claude tak ulang
+(--history-file atau env MOTIVATION_HISTORY_FILE).
+
 Guna --dry-run untuk lihat mesej tanpa hantar ke Telegram.
 """
 
@@ -19,12 +23,21 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import json
 import os
 import re
 import sys
+from pathlib import Path
 
+import econ_news
+import quote_image
+import special_days
 import weekend_posts
 from daily_education import MODEL, MYT, TELEGRAM_LIMIT, send_telegram
+from telegram_send import CAPTION_LIMIT, send_photo, send_poll
+
+HISTORY_KEEP = 60  # bilangan post lepas yang diingat supaya Claude tak ulang
+HISTORY_IN_PROMPT = 30
 
 HEADER = "🌅 Semangat Pagi Trader"
 MONTHS = [
@@ -241,22 +254,109 @@ def fit_telegram(text: str) -> str:
     return text
 
 
+def load_history(path: Path | str | None) -> list[str]:
+    if not path:
+        return []
+    try:
+        data = json.loads(Path(path).read_text())
+        return [str(x) for x in data] if isinstance(data, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def add_history(path: Path | str | None, text: str) -> None:
+    if not path:
+        return
+    items = (load_history(path) + [text.strip()[:400]])[-HISTORY_KEEP:]
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_text(json.dumps(items, ensure_ascii=False, indent=0))
+
+
+def with_history(prompt: str, history: list[str]) -> str:
+    recent = history[-HISTORY_IN_PROMPT:]
+    if not recent:
+        return prompt
+    listed = "\n".join(f"- {h[:200]}" for h in recent)
+    return f"{prompt}\n\nPost-post lepas (JANGAN ulang ayat, idea utama atau pembuka yang sama):\n{listed}"
+
+
+def compose(day: dt.date, use_claude: bool, history: list[str], with_news: bool):
+    """Pulangkan (jenis, mesej, teks_untuk_sejarah, label, sumber)."""
+    special = special_days.lookup(day)
+    kind = weekend_posts.weekend_kind(day)
+    text = None
+    if special:
+        kind, label = "special", special["name"]
+        system, prompt = (
+            special_days.SYSTEM_PROMPT,
+            special_days.user_prompt(special, day),
+        )
+        fallback = special_days.FALLBACK[special["key"]]
+    elif kind:
+        label = f"{kind}: {weekend_posts.pick_angle(day, kind)}"
+        system, prompt = (
+            weekend_posts.SYSTEM_PROMPTS[kind],
+            weekend_posts.user_prompt(day, kind),
+        )
+        fallback = weekend_posts.pick_fallback(day, kind)
+    else:
+        kind, label = "weekday", pick_theme(day)
+        system = SYSTEM_PROMPT
+        prompt = f"Tarikh: {format_date(day)}. Tema hari ini: {label}"
+        fallback = pick_fallback(day)
+    if use_claude:
+        try:
+            text = ask_claude(system, with_history(prompt, history))
+        except Exception as exc:  # noqa: BLE001
+            print(f"Amaran: Claude gagal ({exc}), guna teks simpanan", file=sys.stderr)
+    body = text or fallback
+    if kind == "weekday":
+        message = build_message(body, day)
+    else:
+        message = body.strip()
+        if kind == "sunday" and with_news:
+            now = dt.datetime.combine(day, dt.time(7, 0), MYT)
+            block = econ_news.format_block(
+                econ_news.select_events(econ_news.fetch_week(now), now)
+            )
+            if block:
+                message = f"{message}\n\n{block}"
+        message = fit_telegram(message)
+    return kind, message, body, label, "Claude" if text else "simpanan"
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument(
         "--dry-run", action="store_true", help="cetak mesej, tak hantar"
     )
     parser.add_argument(
-        "--offline", action="store_true", help="guna senarai simpanan sahaja"
+        "--offline", action="store_true", help="guna teks simpanan sahaja"
     )
     parser.add_argument(
         "--date",
         type=dt.date.fromisoformat,
         help="paksa tarikh (YYYY-MM-DD) untuk ujian",
     )
+    parser.add_argument(
+        "--history-file", default=os.environ.get("MOTIVATION_HISTORY_FILE")
+    )
+    parser.add_argument(
+        "--no-image", action="store_true", help="hantar teks tanpa gambar"
+    )
+    parser.add_argument(
+        "--no-poll", action="store_true", help="jangan hantar poll Sabtu"
+    )
+    parser.add_argument(
+        "--no-news", action="store_true", help="jangan tambah news pada Ahad"
+    )
+    parser.add_argument(
+        "--save-image", help="simpan gambar quote ke fail (untuk preview)"
+    )
     args = parser.parse_args(argv)
     env = {k: os.environ.get(k, "").strip() for k in (
-        "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID_2",
+        "ANTHROPIC_API_KEY", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID",
+        "TELEGRAM_MOTIVATION_CHAT_ID", "TELEGRAM_MOTIVATION_CHAT_ID_2",
     )}  # fmt: skip
     chat_ids = parse_chat_ids(
         env["TELEGRAM_MOTIVATION_CHAT_ID"], env["TELEGRAM_MOTIVATION_CHAT_ID_2"]
@@ -277,45 +377,60 @@ def main(argv: list[str] | None = None) -> int:
 
     day = args.date or dt.datetime.now(MYT).date()
     use_claude = bool(env["ANTHROPIC_API_KEY"]) and not args.offline
-    kind = weekend_posts.weekend_kind(day)
-    quote = None
-    if kind:  # Sabtu/Ahad: post hujung minggu penuh
-        label = f"{kind}: {weekend_posts.pick_angle(day, kind)}"
-        if use_claude:
-            try:
-                quote = ask_claude(
-                    weekend_posts.SYSTEM_PROMPTS[kind],
-                    weekend_posts.user_prompt(day, kind),
-                )
-            except Exception as exc:  # noqa: BLE001
-                print(
-                    f"Amaran: Claude gagal ({exc}), guna post simpanan", file=sys.stderr
-                )
-        message = fit_telegram(quote or weekend_posts.pick_fallback(day, kind))
-    else:
-        label = pick_theme(day)
-        if use_claude:
-            try:
-                quote = generate_quote(label, day)
-            except Exception as exc:  # noqa: BLE001
-                print(
-                    f"Amaran: Claude gagal ({exc}), guna senarai simpanan",
-                    file=sys.stderr,
-                )
-        message = build_message(quote or pick_fallback(day), day)
+    history = load_history(args.history_file)
+    kind, message, body, label, source = compose(
+        day, use_claude, history, not args.no_news
+    )
+
+    png = None
+    if kind == "weekday" and not args.no_image and len(message) <= CAPTION_LIMIT:
+        try:
+            png = quote_image.render(body, day)
+            if args.save_image:
+                Path(args.save_image).write_bytes(png)
+        except Exception as exc:  # noqa: BLE001
+            print(f"Amaran: gambar gagal ({exc}), hantar teks sahaja", file=sys.stderr)
+    poll = (
+        weekend_posts.pick_poll(day)
+        if kind == "saturday" and not args.no_poll
+        else None
+    )
 
     if args.dry_run:
         print(message)
+        if poll:
+            print(f"\n[POLL] {poll[0]} | {' / '.join(poll[1])}")
+        if png:
+            print(f"\n[GAMBAR] {len(png)} bait")
         return 0
+
+    token = env["TELEGRAM_BOT_TOKEN"]
     failed = 0
-    source = "Claude" if quote else "simpanan"
     for chat_id in chat_ids:
         try:
-            send_telegram(env["TELEGRAM_BOT_TOKEN"], chat_id, message)
+            if png:
+                try:
+                    send_photo(token, chat_id, png, message)
+                except Exception as exc:  # noqa: BLE001
+                    print(
+                        f"Amaran: gambar ke {chat_id} gagal ({exc}), hantar teks",
+                        file=sys.stderr,
+                    )
+                    send_telegram(token, chat_id, message)
+            else:
+                send_telegram(token, chat_id, message)
             print(f"Dihantar ke {chat_id} ({source}): {label}")
         except Exception as exc:  # noqa: BLE001
             failed += 1
             print(f"Error {chat_id}: {exc}", file=sys.stderr)
+            continue
+        if poll:
+            try:
+                send_poll(token, chat_id, poll[0], poll[1])
+            except Exception as exc:  # noqa: BLE001
+                print(f"Amaran: poll ke {chat_id} gagal: {exc}", file=sys.stderr)
+    if failed < len(chat_ids):
+        add_history(args.history_file, body)
     return 1 if failed else 0
 
 

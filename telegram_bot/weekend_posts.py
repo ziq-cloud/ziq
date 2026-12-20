@@ -219,6 +219,38 @@ Semoga minggu ni penuh keberkatan dan disiplin. Bismillah, kita mulakan! 🔥"""
 }
 
 
+POLLS = [
+    (
+        "Minggu ni trading korang macam mana?",
+        ["Profit 🟢", "Breakeven ⚪", "Loss 🔴", "Tak trade minggu ni"],
+    ),
+    (
+        "Minggu ni berapa % trade korang ikut plan?",
+        ["Hampir semua", "Lebih separuh", "Kurang separuh", "Masih belajar buat plan"],
+    ),
+    (
+        "Apa cabaran paling besar korang minggu ni?",
+        ["FOMO", "Revenge trade", "Overtrade", "Tak sabar tunggu setup", "Alih SL"],
+    ),
+    (
+        "Minggu ni korang trade berapa kali?",
+        ["0 hingga 3", "4 hingga 10", "11 hingga 20", "Lebih 20"],
+    ),
+    (
+        "Korang tulis trading journal minggu ni?",
+        ["Ya, setiap trade", "Kadang-kadang", "Belum mula", "Apa tu journal?"],
+    ),
+    (
+        "Pair mana paling banyak korang trade minggu ni?",
+        ["XAUUSD", "EURUSD", "GBPUSD", "USDJPY", "Lain-lain"],
+    ),
+]
+
+
+def pick_poll(day: dt.date) -> tuple[str, list[str]]:
+    return POLLS[_week_index(day) % len(POLLS)]
+
+
 def weekend_kind(day: dt.date) -> str | None:
     return {5: "saturday", 6: "sunday"}.get(day.weekday())
 

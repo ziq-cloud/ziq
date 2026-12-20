@@ -37,23 +37,52 @@ python -m pytest telegram_bot/tests -q
 
 # Ayat Semangat Pagi untuk Trader
 
-Setiap hari pukul **7:30 pagi (waktu Malaysia)**, `daily_motivation.py` hantar satu ayat semangat ke Telegram:
-- Claude tulis ayat **baru setiap hari** ikut tema yang bergilir (32 tema: disiplin, sabar, jaga risiko, emosi dan lain-lain).
-- Kalau Claude gagal atau `ANTHROPIC_API_KEY` tiada, ayat diambil dari senarai simpanan 70 ayat (bergilir, tak berulang selama 70 hari).
+Setiap pagi pukul **7:30 (waktu Malaysia)**, `daily_motivation.py` hantar post ke channel Telegram:
 
-**Sabtu dan Ahad** (`weekend_posts.py`) ayat pagi diganti dengan post hujung minggu yang lebih panjang:
-- **Sabtu: Weekend Reflection** (ucapan hujung minggu, motivasi profit/loss, jangan revenge trade, refleksi minggu, peluang minggu depan).
-- **Ahad: Weekly Preparation** (ucapan Ahad, semak trading plan, risk management dan emosi, sedia untuk news dan volatility, semangat minggu baru).
-- Claude tulis post baru setiap minggu ikut "sudut" yang bergilir setiap minggu (14 sudut setiap hari). Post simpanan: 4 Sabtu + 4 Ahad.
-- Ubah gaya dalam `SYSTEM_PROMPTS`, sudut dalam `ANGLES`. Lihat tanpa hantar: `python telegram_bot/daily_motivation.py --dry-run --date 2026-12-19`
+| Hari | Post |
+|---|---|
+| Isnin hingga Jumaat | **Gambar quote** + ayat semangat (Claude tulis baru setiap hari ikut tema bergilir; simpanan 70 ayat) |
+| Sabtu | **Weekend Reflection** + **poll mingguan** (6 soalan bergilir) |
+| Ahad | **Weekly Preparation** + senarai **news high impact minggu ni** (waktu Malaysia, dari feed kalendar ForexFactory) |
+| Hari istimewa | Post khas menggantikan post biasa: Tahun Baru, Krismas (market tutup), Merdeka, Hari Malaysia, Ramadan, Aidilfitri, Aidiladha, Awal Muharram |
 
-**Setup:** guna secret yang sama dengan post education (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `ANTHROPIC_API_KEY`). Nak hantar ke channel public? Jadikan bot **admin** channel itu, kemudian tambah Variable (Settings, Secrets and variables, Actions, tab Variables) `TELEGRAM_MOTIVATION_CHAT_ID` = `@usernamechannel` (link `https://t.me/usernamechannel` pun boleh). **2 channel:** letak kedua-duanya dipisah koma (`https://t.me/aaa, https://t.me/bbb`), atau tambah variable kedua `TELEGRAM_MOTIVATION_CHAT_ID_2`. Kalau satu channel gagal, channel lain tetap dapat post.
+- **Tak berulang:** 60 post terakhir disimpan (Actions cache `motivation-history-*`) dan Claude disuruh elak ayat/idea yang sama.
+- **Kalau Claude gagal** atau `ANTHROPIC_API_KEY` tiada: guna teks simpanan. Kalau gambar gagal: hantar teks. Kalau feed news gagal: post Ahad tetap dihantar tanpa senarai news.
+- **Tarikh Islam** berubah setiap tahun: kemas kini jadual `DATED` dalam `special_days.py` ikut pengumuman rasmi (tarikh 2027 sedia ada ialah anggaran).
 
-**Uji:** tab Actions, pilih "Telegram daily trader motivation", tekan **Run workflow**.
+## Setup
 
-- **Masa post:** GitHub biasanya mulakan jadual ~1 jam lewat, jadi cron utama ialah 6:30 pagi MYT (`30 22 * * *`) supaya post sampai lebih kurang 7:30. Cron kedua 7:30 pagi MYT (`30 23 * * *`) ialah cadangan: ia hanya post kalau run utama hari itu tak jalan (tanda disimpan dalam Actions cache `motivation-sent-<tarikh>`). Run workflow manual sentiasa post.
-- **Tema / ayat simpanan:** ubah `THEMES` dan `FALLBACK_QUOTES` dalam `daily_motivation.py`.
-- **Lihat tanpa hantar:** `python telegram_bot/daily_motivation.py --dry-run --offline`
+1. **Secrets** (Settings, Secrets and variables, Actions): `TELEGRAM_BOT_TOKEN`, `ANTHROPIC_API_KEY` (dan `TELEGRAM_CHAT_ID` untuk post education).
+2. **Variable `TELEGRAM_MOTIVATION_CHAT_ID`**: link atau @username channel (link `https://t.me/usernamechannel` pun boleh). **2 channel:** pisahkan dengan koma (`https://t.me/aaa, https://t.me/bbb`), atau tambah variable `TELEGRAM_MOTIVATION_CHAT_ID_2`. Bot mesti **admin** setiap channel. Kalau satu channel gagal, channel lain tetap dapat post.
+3. **Amaran bila gagal (pilihan):** chat dengan bot awak di Telegram dan tekan **Start** (wajib, bot tak boleh mesej orang yang belum start). Dapatkan ID Telegram awak dari @userinfobot. Tambah Variable `TELEGRAM_ADMIN_CHAT_ID` = ID itu. Bot akan mesej awak bila post ayat semangat atau education gagal.
+
+## Post tepat 7:30 pagi (cron-job.org)
+
+Jadual GitHub (`schedule`) selalu lewat 1 hingga 3 jam, kadang-kadang lebih. Jadi pencetus utama ialah cron-job.org yang panggil "Run workflow" tepat 7:30 pagi. Jadual GitHub kekal sebagai **cadangan** (7:45 pagi) yang hanya post kalau post hari itu belum dihantar.
+
+1. **Buat token GitHub:** https://github.com/settings/personal-access-tokens/new
+   - Resource owner: `ziq-cloud`
+   - Repository access: Only select repositories, pilih `ziq-cloud/ziq`
+   - Permissions, Repository permissions: **Actions = Read and write** (yang lain biar)
+   - Expiration: pilih tarikh (contoh 1 tahun) dan ingat untuk buat token baru sebelum tamat
+   - Generate, copy token. **Jangan kongsi token ini dengan sesiapa.**
+2. **Daftar di https://cron-job.org**, kemudian Create cronjob:
+   - URL: `https://api.github.com/repos/ziq-cloud/ziq/actions/workflows/telegram-daily-motivation.yml/dispatches`
+   - Execution schedule: Every day, 07:30, timezone **Asia/Kuala_Lumpur**
+   - Tab Advanced: Request method **POST**
+   - Headers:
+     - `Authorization` = `Bearer TOKEN_AWAK`
+     - `Accept` = `application/vnd.github+json`
+     - `X-GitHub-Api-Version` = `2022-11-28`
+     - `Content-Type` = `application/json`
+   - Request body: `{"ref":"claude/promo-video-tt-telegram-7inya2","inputs":{"source":"cron"}}`
+3. Tekan **Test run** dalam cron-job.org. Jawapan 204 (atau 200) bermaksud berjaya; semak tab Actions dan channel.
+
+`source: cron` dan jadual GitHub langkau kalau post hari ini dah dihantar (tanda `motivation-sent-<tarikh>` dalam Actions cache). **Run workflow** manual dari tab Actions (source `manual`) sentiasa post.
+
+## Ubah suai / uji
+- Tema dan ayat simpanan: `THEMES`, `FALLBACK_QUOTES` (`daily_motivation.py`). Sabtu/Ahad: `ANGLES`, `SYSTEM_PROMPTS`, `POLLS` (`weekend_posts.py`). Hari istimewa: `special_days.py`.
+- Preview tanpa hantar: `python telegram_bot/daily_motivation.py --dry-run --offline --date 2026-12-19 --save-image quote.png`
 
 ---
 

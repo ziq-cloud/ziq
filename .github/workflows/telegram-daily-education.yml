@@ -20,3 +20,13 @@ jobs:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      # Amaran peribadi di Telegram kalau post gagal (set Variable TELEGRAM_ADMIN_CHAT_ID)
+      - if: failure()
+        run: |
+          [ -z "$ADMIN" ] && { echo "TELEGRAM_ADMIN_CHAT_ID tiada, tiada amaran"; exit 0; }
+          curl -sS --max-time 20 -o /dev/null "https://api.telegram.org/bot${TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${ADMIN}" \
+            --data-urlencode "text=⚠️ Post forex education GAGAL. Semak: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+        env:
+          TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          ADMIN: ${{ vars.TELEGRAM_ADMIN_CHAT_ID || secrets.TELEGRAM_ADMIN_CHAT_ID }}
