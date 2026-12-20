@@ -200,7 +200,7 @@ def test_news_alert_main_sends_once(monkeypatch, tmp_path):
     sent = []
     now = (NEWS_TIME - dt.timedelta(minutes=29)).isoformat()
     with (
-        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n: FF),
+        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
         mock.patch.object(news_alert, "send_telegram", lambda t, c, m: sent.append(c)),
     ):
         args = ["--now", now, "--state-file", str(state)]
@@ -310,3 +310,24 @@ def test_pin_failure_does_not_fail_post(env, tmp_path):
         for p in ps:
             p.stop()
     assert log[0][0] == "msg"
+
+
+def test_fetch_week_only_this_week_and_quiet_404(capsys):
+    import urllib.error
+
+    urls = []
+
+    def fake(req, timeout):
+        urls.append(req.full_url)
+        if "nextweek" in req.full_url:
+            raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+        return _Resp(FF)
+
+    with mock.patch.object(news_alert.econ_news.urllib.request, "urlopen", fake):
+        assert len(
+            news_alert.econ_news.fetch_week(NEWS_TIME, this_week_only=True)
+        ) == len(FF)
+        assert len(urls) == 1
+        assert len(news_alert.econ_news.fetch_week(NEWS_TIME)) == len(FF)
+    err = capsys.readouterr().err
+    assert "Amaran" not in err and "belum diterbitkan" in err

@@ -115,7 +115,9 @@ def main(argv: list[str] | None = None) -> int:
 
     now = (args.now or dt.datetime.now(MYT)).astimezone(MYT)
     sent = load_sent(args.state_file)
-    groups = due_alerts(econ_news.fetch_week(now), now, currencies, set(sent))
+    groups = due_alerts(
+        econ_news.fetch_week(now, this_week_only=True), now, currencies, set(sent)
+    )
     if not groups:
         print("Tiada news dalam tempoh amaran.")
         return 0
