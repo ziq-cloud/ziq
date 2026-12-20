@@ -6,6 +6,8 @@ Usage:
 script.json:
 {
   "title": "Apa Itu Pip?",
+  "day": 20, "series": "Asas Forex",        # optional: badge "HARI #20 · ASAS FOREX"
+  "next": "Apa itu lot size",               # optional: "Esok: ..." on the outro card
   "scenes": [
     {"heading": "Hook text", "points": [], "say": "Narration..."},
     {"heading": "Section", "points": ["line 1", "line 2"], "say": "Narration..."},
@@ -15,7 +17,10 @@ script.json:
     {"heading": "Takeaway", "points": ["one sentence"], "say": "Narration..."}
   ]
 }
-The first scene is shown as a big hook, the last as the takeaway card.
+The first scene is shown as a big hook, the last as the takeaway card. A short branded
+intro sting and an outro card ("Join @educationziq") are added automatically, with soft
+sound effects (whoosh on scene change, ding when a point appears). A designed cover
+image is written next to the video as <name>_cover.jpg.
 Optional "visual" on middle scenes draws an animated chart; see charts.py for the types.
 Voice: ElevenLabs (EDU_TTS=elevenlabs, default; key injected by the environment proxy or
 ELEVENLABS_API_KEY) or edge-tts (EDU_TTS=edge). Needs ffmpeg, Pillow, numpy.
@@ -224,6 +229,34 @@ def music_bed(dur: float) -> np.ndarray:
     return out / 3 * 0.05 * fade
 
 
+def sfx_whoosh(dur: float = 0.45) -> np.ndarray:
+    """Soft filtered-noise sweep, original synthesis."""
+    n = int(SR * dur)
+    rng = np.random.default_rng(3)
+    noise = rng.normal(0, 1, n)
+    # crude band-pass sweep: moving average with shrinking window
+    out = np.zeros(n)
+    for k, win in enumerate(np.linspace(40, 6, 8).astype(int)):
+        a, b = k * n // 8, (k + 1) * n // 8
+        seg = np.convolve(noise, np.ones(win) / win, mode="same")[a:b]
+        out[a:b] = seg
+    t = np.arange(n) / n
+    env = np.sin(np.pi * t) ** 2
+    return out * env * 0.10
+
+
+def sfx_ding(dur: float = 0.5) -> np.ndarray:
+    t = np.arange(int(SR * dur)) / SR
+    tone = np.sin(2 * np.pi * 1318.5 * t) + 0.5 * np.sin(2 * np.pi * 1975.5 * t)
+    return tone * np.exp(-t * 9) * np.minimum(1, t / 0.004) * 0.045
+
+
+def mix_at(audio: np.ndarray, clip: np.ndarray, start: float):
+    i = int(start * SR)
+    if 0 <= i < len(audio):
+        audio[i:i + len(clip)] += clip[: len(audio) - i]
+
+
 # ---------------------------------------------------------------- visuals
 def background(candles: bool = True) -> Image.Image:
     yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
@@ -302,8 +335,9 @@ def paste_at(img, lay, x, y, alpha=1.0):
 
 
 class Scene:
-    def __init__(self, idx, n, data, start, dur):
+    def __init__(self, idx, n, data, start, dur, badge=""):
         self.idx, self.n, self.start, self.dur = idx, n, start, dur
+        self.badge = badge
         self.kind = "hook" if idx == 0 else ("takeaway" if idx == n - 1 else "body")
         words = data.get("_words")
         self.caps = (timed_chunks(words, start, start + dur) if words
@@ -331,6 +365,12 @@ class Scene:
             lines = wrap(p, pf, W - 260)
             self.points.append(text_layer(lines, pf, WHITE, lh, x=170 if self.kind == "body" else None))
 
+    def point_times(self):
+        """Absolute times at which each point appears (used for the ding SFX)."""
+        n = max(1, len(self.points))
+        off = self.dur * 0.35 if self.chart else 0.35
+        return [self.start + (self.dur * 0.8) * i / n + off for i in range(len(self.points))]
+
     def draw(self, img, t):
         lt = t - self.start
         a_in = ease(lt / 0.45)
@@ -351,9 +391,17 @@ class Scene:
 
         head, hh = self.head
         if self.kind == "hook":
-            paste(img, head, 560 - hh / 2, alpha, dy=(1 - a_in) * 40)
+            if self.badge:
+                bf = font("ExtraBold", 36)
+                bw = bf.getlength(self.badge) + 70
+                ba = int(255 * alpha)
+                by = 600 - hh / 2 - 120
+                d.rounded_rectangle([W / 2 - bw / 2, by, W / 2 + bw / 2, by + 70], radius=35,
+                                    fill=GOLD + (ba,))
+                d.text((W / 2, by + 35), self.badge, font=bf, fill=BG + (ba,), anchor="mm")
+            paste(img, head, 600 - hh / 2, alpha, dy=(1 - a_in) * 40)
             bar_w = 220 * ease((lt - 0.3) / 0.6)
-            d.rounded_rectangle([W / 2 - bar_w / 2, 560 + hh / 2 + 40, W / 2 + bar_w / 2, 560 + hh / 2 + 52],
+            d.rounded_rectangle([W / 2 - bar_w / 2, 600 + hh / 2 + 40, W / 2 + bar_w / 2, 600 + hh / 2 + 52],
                                 radius=6, fill=GOLD + (int(255 * alpha),))
         else:
             paste(img, head, 300 if self.chart else 320, alpha, dy=(1 - a_in) * 30)
@@ -391,25 +439,107 @@ class Scene:
                 break
 
 
+INTRO = 0.9   # seconds of brand sting before the hook
+OUTRO = 2.8   # seconds of the "join" card at the end
+
+
+def logo(d, cx, cy, r, alpha=255):
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=GOLD + (alpha,))
+    d.text((cx, cy), "FX", font=font("Black", int(r * 0.8)), fill=BG + (alpha,), anchor="mm")
+
+
+def draw_intro(img, t):
+    """Logo pops in, brand name slides up (t in seconds from 0)."""
+    d = ImageDraw.Draw(img)
+    p = ease(t / 0.5)
+    a = int(255 * min(1.0, t / 0.25) * (1 - ease((t - (INTRO - 0.2)) / 0.2)))
+    logo(d, W / 2, 820, 40 + 60 * p, a)
+    d.text((W / 2, 1000 + (1 - p) * 40), BRAND, font=font("Black", 64), fill=WHITE + (a,), anchor="mm")
+    d.text((W / 2, 1080 + (1 - p) * 40), "Belajar forex 1 minit sehari", font=font("SemiBold", 40),
+           fill=GOLD + (a,), anchor="mm")
+
+
+def draw_outro(img, lt, next_topic=""):
+    d = ImageDraw.Draw(img)
+    p = ease(lt / 0.5)
+    a = int(255 * p)
+    logo(d, W / 2, 560, 90 * p + 1, a)
+    d.text((W / 2, 740), "Belajar setiap hari", font=font("Black", 76), fill=WHITE + (a,), anchor="mm")
+    d.text((W / 2, 830), "di Telegram", font=font("Black", 76), fill=WHITE + (a,), anchor="mm")
+    pw = font("ExtraBold", 60).getlength(HANDLE) + 100
+    d.rounded_rectangle([W / 2 - pw / 2, 920, W / 2 + pw / 2, 1030], radius=55, fill=GOLD + (a,))
+    d.text((W / 2, 975), HANDLE, font=font("ExtraBold", 60), fill=BG + (a,), anchor="mm")
+    if next_topic:
+        pa = int(255 * ease((lt - 0.5) / 0.5))
+        f = font("SemiBold", 44)
+        lines = wrap(f"Esok: {next_topic}", f, W - 220)
+        for i, ln in enumerate(lines):
+            d.text((W / 2, 1160 + 60 * i), ln, font=f, fill=MUTED + (pa,), anchor="mm")
+
+
+def make_cover(script: dict, badge: str, path: str):
+    """Designed thumbnail: badge, big title, mini chart motif, brand."""
+    img = background(candles=True)
+    d = ImageDraw.Draw(img)
+    title = (script.get("title") or script["scenes"][0].get("heading", "")).upper()
+    size = 132
+    while size > 70:
+        f = font("Black", size)
+        lines = wrap(title, f, W - 140)
+        if len(lines) <= 4:
+            break
+        size -= 8
+    lh = int(size * 1.12)
+    top = 820 - lh * len(lines) / 2
+    if badge:
+        bf = font("ExtraBold", 40)
+        bw = bf.getlength(badge) + 80
+        d.rounded_rectangle([W / 2 - bw / 2, top - 150, W / 2 + bw / 2, top - 70], radius=40, fill=GOLD)
+        d.text((W / 2, top - 110), badge, font=bf, fill=BG, anchor="mm")
+    for i, ln in enumerate(lines):
+        y = top + lh * i + lh / 2
+        d.text((W / 2 + 5, y + 6), ln, font=f, fill=(0, 0, 0), anchor="mm")
+        d.text((W / 2, y), ln, font=f, fill=GOLD if i == len(lines) - 1 else WHITE, anchor="mm")
+    y = top + lh * len(lines) + 50
+    d.rounded_rectangle([W / 2 - 130, y, W / 2 + 130, y + 14], radius=7, fill=GOLD)
+    d.text((W / 2, y + 90), "Faham dalam 1 minit", font=font("Bold", 50), fill=WHITE, anchor="mm")
+    img.convert("RGB").save(path, quality=90)
+
+
 def render(script: dict, out_path: str, cache_dir: str) -> float:
     scenes = script["scenes"]
     if len(scenes) < 3:
         raise ValueError("perlukan sekurang-kurangnya 3 scene (hook, isi, takeaway)")
+    badge = ""
+    if script.get("day"):
+        badge = f"HARI #{int(script['day'])}"
+    if script.get("series"):
+        badge = f"{badge} · {script['series'].upper()}" if badge else script["series"].upper()
     gap = 0.35
-    clips, objs, cur = [], [], 0.4
+    clips, objs, cur = [], [], INTRO + 0.15
     for i, s in enumerate(scenes):
         a, words = tts(s["say"], cache_dir)
         s = dict(s, _words=words)
         dur = len(a) / SR + gap
         clips.append((cur, a))
-        objs.append(Scene(i, len(scenes), s, cur, dur))
+        objs.append(Scene(i, len(scenes), s, cur, dur, badge=badge if i == 0 else ""))
         cur += dur
-    total = cur + 0.8
+    speech_end = cur + 0.4
+    total = speech_end + OUTRO
 
     audio = music_bed(total)
     for start, a in clips:
-        i = int(start * SR)
-        audio[i:i + len(a)] += a[: len(audio) - i]
+        mix_at(audio, a, start)
+    whoosh, ding = sfx_whoosh(), sfx_ding()
+    mix_at(audio, whoosh, 0.0)
+    for o in objs[1:]:
+        mix_at(audio, whoosh, max(0.0, o.start - 0.2))
+        if o.kind == "body":
+            for pt in o.point_times():
+                if pt < o.start + o.dur:
+                    mix_at(audio, ding, pt)
+    mix_at(audio, whoosh, speech_end - 0.2)
+    mix_at(audio, ding * 1.4, speech_end + 0.3)
     audio = np.clip(audio, -1, 1)
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     wav = out_path + ".wav.raw"
@@ -425,9 +555,16 @@ def render(script: dict, out_path: str, cache_dir: str) -> float:
          "-c:a", "aac", "-b:a", "128k", "-shortest", "-movflags", "+faststart", out_path],
         stdin=subprocess.PIPE,
     )
-    cover = None
     for n in range(nframes):
         t = n / FPS
+        if t < INTRO or t >= speech_end:
+            img = bg_plain.copy()
+            if t < INTRO:
+                draw_intro(img, t)
+            else:
+                draw_outro(img, t - speech_end, script.get("next", ""))
+            ff.stdin.write(img.convert("RGB").tobytes())
+            continue
         sc = objs[-1]
         for o in objs:
             if o.start <= t < o.start + o.dur:
@@ -437,16 +574,12 @@ def render(script: dict, out_path: str, cache_dir: str) -> float:
             sc = objs[0]
         img = (bg_plain if sc.chart else bg).copy()
         sc.draw(img, max(t, objs[0].start))
-        rgb = img.convert("RGB")
-        if cover is None and t >= objs[0].start + 1.2:
-            cover = rgb
-        ff.stdin.write(rgb.tobytes())
+        ff.stdin.write(img.convert("RGB").tobytes())
     ff.stdin.close()
     if ff.wait() != 0:
         raise RuntimeError("ffmpeg gagal")
     os.remove(wav)
-    if cover is not None:
-        cover.save(os.path.splitext(out_path)[0] + "_cover.jpg", quality=90)
+    make_cover(script, badge, os.path.splitext(out_path)[0] + "_cover.jpg")
     return total
 
 
