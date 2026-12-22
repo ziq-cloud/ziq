@@ -228,6 +228,13 @@ def handle_update(upd):
     if not msg:
         return
     chat = str(msg["chat"]["id"])
+    first = (msg.get("text") or "").strip().lower().split("@")[0].split()
+    if first and first[0] == "/chatid":
+        title = msg["chat"].get("title") or "chat ini"
+        send_text(chat, f"🆔 Chat id {title}: {chat}\n"
+                        f"{'✅ Bot aktif di sini.' if not ALLOWED or chat in ALLOWED else '🔒 Bot belum aktif di sini. Tambah id ini dalam ALLOWED_CHAT_IDS di Render.'}",
+                  msg.get("message_id"))
+        return
     if ALLOWED and chat not in ALLOWED:
         return
     cmd = parse(msg)

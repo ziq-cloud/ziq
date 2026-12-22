@@ -258,3 +258,14 @@ def test_price_text():
           bar("2026-12-18 07:05", 3695, 3696, 3680, 3682.5)]
     t = content.price_text(m5)
     assert "3682.50" in t and "turun 7.50" in t and "3700.00" in t and "3680.00" in t
+
+
+def test_chatid_answers_in_any_chat(monkeypatch):
+    sent = []
+    monkeypatch.setattr(bot, "send_text", lambda chat, text, reply_to=None: sent.append((chat, text)))
+    monkeypatch.setattr(bot, "ALLOWED", {"-100111"})
+    bot.handle_update({"message": {"text": "/chatid@ZIQAGENT", "chat": {"id": -100222, "title": "CLUBHOUSE"}, "message_id": 1}})
+    assert sent and "-100222" in sent[0][1] and "belum aktif" in sent[0][1]
+    sent.clear()
+    bot.handle_update({"message": {"text": "/price", "chat": {"id": -100222}, "message_id": 2}})
+    assert sent == []
