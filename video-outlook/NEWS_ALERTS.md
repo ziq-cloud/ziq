@@ -1,6 +1,6 @@
 # Notifikasi news ke Telegram
 
-Setiap news USD tier-1 menghasilkan tiga post ke group INDICATOR SUPPORT (melalui `tg_send.py`):
+Setiap news USD tier-1 menghasilkan tiga post ke group CLUBHOUSE TRADE (melalui `tg_send.py`):
 
 1. **Video + teks news**: dijadualkan 90 minit sebelum news (lihat `NEWS_TEMPLATE.md`, `make_news.py`).
 2. **Amaran 15 minit sebelum** (`news/YYYY-MM-DD-reminder.md`).

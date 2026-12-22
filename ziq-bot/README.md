@@ -1,6 +1,6 @@
 # ZIQFX Gold Bot (Telegram)
 
-Bot ini menjawab dalam group INDICATOR SUPPORT bila ahli taip command atau tag bot.
+Bot ini menjawab dalam group CLUBHOUSE TRADE bila ahli taip command atau tag bot.
 
 | Command | Jawapan |
 |---|---|
@@ -45,7 +45,7 @@ Pastikan bot ialah **admin** dalam group. Kalau tidak, bot tak nampak mesej yang
 
 ### Nota pakej percuma Render
 - Bot akan tidur selepas 15 minit tiada mesej. Mesej pertama selepas tidur mungkin ambil 30–60 saat untuk dijawab. Selepas itu jawapan laju.
-- `ALLOWED_CHAT_IDS` dalam `render.yaml` hadkan bot kepada group INDICATOR SUPPORT sahaja. Kosongkan nilai ini kalau nak benarkan semua chat.
+- `ALLOWED_CHAT_IDS` dalam `render.yaml` hadkan bot kepada group CLUBHOUSE TRADE (`-1003846220767`) sahaja. Kosongkan nilai ini kalau nak benarkan semua chat.
 
 ## Jalan secara lokal (ujian)
 

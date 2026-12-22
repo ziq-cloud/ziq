@@ -6,12 +6,12 @@ Usage:
   python3 tg_send.py video out/ZIQFX_XAUUSD_Outlook_2026-11-26.mp4 "caption"
 
 Token: env TELEGRAM_BOT_TOKEN, else the local file ~/.ziq_telegram_token (never committed).
-Chat:  env TELEGRAM_CHAT_ID, else the INDICATOR SUPPORT group.
+Chat:  env TELEGRAM_CHAT_ID, else the CLUBHOUSE TRADE group.
 Bots may upload at most 50 MB, so videos are re-encoded to 720x1280 until they fit.
 """
 import json, os, subprocess, sys, tempfile
 
-DEFAULT_CHAT = "-1003846220767"  # INDICATOR SUPPORT
+DEFAULT_CHAT = "-1003846220767"  # CLUBHOUSE TRADE
 LIMIT = 48 * 1024 * 1024
 
 
