@@ -6,7 +6,16 @@ name: Telegram news alert
 on:
   schedule:
     - cron: "*/15 * * * 1-5"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: "alert = amaran 30 minit; preview = poster semua news dalam N jam"
+        type: choice
+        options: [alert, preview]
+        default: alert
+      preview_hours:
+        description: "Untuk preview: berapa jam ke depan"
+        default: "7"
 
 concurrency:
   group: news-alert
@@ -32,6 +41,7 @@ jobs:
         run: python telegram_bot/news_alert.py
         env:
           NEWS_ALERT_STATE_FILE: news_alert_state/sent.json
+          NEWS_PREVIEW_HOURS: ${{ inputs.mode == 'preview' && inputs.preview_hours || '' }}
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           NEWS_ALERT_CHAT_ID: ${{ vars.NEWS_ALERT_CHAT_ID }}
           NEWS_ALERT_CURRENCIES: ${{ vars.NEWS_ALERT_CURRENCIES || 'USD' }}

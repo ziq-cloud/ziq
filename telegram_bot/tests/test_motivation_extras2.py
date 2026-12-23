@@ -412,3 +412,30 @@ def test_news_poster_renders_any_count(n):
         dt.datetime(2027, 1, 8, 21, 30, tzinfo=news_alert.MYT), 20, events
     )
     assert png.startswith(b"\x89PNG") and len(png) > 50_000
+
+
+def test_lead_text():
+    assert news_alert.lead_text(20) == "20 minit lagi"
+    assert news_alert.lead_text(70) == "1 jam 10 minit lagi"
+    assert news_alert.lead_text(120) == "2 jam lagi"
+
+
+def test_preview_sends_early_and_does_not_block_alert(monkeypatch, tmp_path):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "@aaa")
+    state = tmp_path / "sent.json"
+    msgs = []
+    early = (NEWS_TIME - dt.timedelta(minutes=70)).isoformat()
+    late = (NEWS_TIME - dt.timedelta(minutes=29)).isoformat()
+    with (
+        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
+        mock.patch.object(news_alert, "send_telegram", lambda t, c, m: msgs.append(m)),
+    ):
+        base = ["--state-file", str(state), "--no-image"]
+        assert news_alert.main(["--now", early, *base]) == 0
+        assert msgs == []  # luar tempoh amaran biasa
+        assert news_alert.main(["--now", early, "--preview-hours", "7", *base]) == 0
+        assert "Preview News: 1 jam 10 minit lagi" in msgs[0]
+        assert not state.exists()  # preview tak simpan state
+        assert news_alert.main(["--now", late, *base]) == 0
+    assert "News Alert: 29 minit lagi" in msgs[1]
