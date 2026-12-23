@@ -63,6 +63,13 @@ _SUFFIX = re.compile(
 # ---------------------------------------------------------------- teks / data
 
 
+def _lead(mins: int) -> str:
+    h, m = divmod(max(1, mins), 60)
+    if not h:
+        return f"{m} MINIT LAGI"
+    return f"{h} JAM {m} MINIT LAGI" if m else f"{h} JAM LAGI"
+
+
 def classify(title: str):
     for pat, short, cat, inverse in KEYWORDS:
         if re.search(pat, title, re.IGNORECASE):
@@ -598,8 +605,10 @@ def render(when: dt.datetime, mins: int, events: list[dict]) -> bytes:
 
     # --- jalur emas: minit lagi / news lain
     extra = [f"{x['title']}" for x in events[4:]]
-    strip = f"{mins} MINIT LAGI  |  " + (
-        ", ".join(extra) if extra else "JAGA LOT & SL, SPREAD BOLEH MELEBAR"
+    strip = (
+        _lead(mins)
+        + "  |  "
+        + (", ".join(extra) if extra else "JAGA LOT & SL, SPREAD BOLEH MELEBAR")
     )
     _banner(img, (390, 634, 1210, 680), 20, [(0, GOLD_HI), (0.5, GOLD), (1, GOLD_LO)])
     for k in range(3):
