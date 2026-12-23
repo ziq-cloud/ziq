@@ -12,7 +12,7 @@ Environment:
   ALLOWED_CHAT_IDS     comma-separated chat ids allowed to use the bot (empty = every chat)
   WEBHOOK_SECRET       optional; defaults to a value derived from the token
   ALERT_CHAT_ID        chat for zone alerts (default: first ALLOWED_CHAT_IDS); ZONE_ALERTS=off disables
-  ALERT_EVERY_MIN      minutes between zone checks (default 5)
+  ALERT_EVERY_MIN      minutes between zone checks (default 15; each check costs 1 Twelve Data credit)
 """
 import hashlib
 import json
@@ -328,7 +328,7 @@ def setup_identity():
 
 
 ALERT_CHAT = os.environ.get("ALERT_CHAT_ID") or (sorted(ALLOWED)[0] if ALLOWED else "")
-ALERT_EVERY = int(os.environ.get("ALERT_EVERY_MIN", "5"))
+ALERT_EVERY = int(os.environ.get("ALERT_EVERY_MIN", "15"))
 ALERTS_ON = os.environ.get("ZONE_ALERTS", "on").lower() not in ("off", "0", "false", "no")
 _sent = set()
 
