@@ -39,23 +39,40 @@ def event_key(e: dict) -> str:
     return f"{e['time'].isoformat()}|{e['country']}|{e['title']}"
 
 
-def due_alerts(raw: list[dict], now: dt.datetime, currencies: set[str], sent: set[str]):
+def lead_text(mins: int) -> str:
+    """20 -> "20 minit lagi", 70 -> "1 jam 10 minit lagi"."""
+    h, m = divmod(max(1, mins), 60)
+    if not h:
+        return f"{m} minit lagi"
+    return f"{h} jam {m} minit lagi" if m else f"{h} jam lagi"
+
+
+def due_alerts(
+    raw: list[dict],
+    now: dt.datetime,
+    currencies: set[str],
+    sent: set[str],
+    min_lead: float = MIN_LEAD,
+    max_lead: float = MAX_LEAD,
+):
     events = econ_news.select_events(
         raw,
         now,
-        end=now + dt.timedelta(minutes=MAX_LEAD),
+        end=now + dt.timedelta(minutes=max_lead),
         currencies=currencies,
         limit=50,
     )
     groups: dict[dt.datetime, list[dict]] = {}
     for e in events:
         mins = (e["time"] - now).total_seconds() / 60
-        if MIN_LEAD < mins <= MAX_LEAD and event_key(e) not in sent:
+        if min_lead < mins <= max_lead and event_key(e) not in sent:
             groups.setdefault(e["time"], []).append(e)
     return sorted(groups.items())
 
 
-def format_alert(when: dt.datetime, events: list[dict], now: dt.datetime) -> str:
+def format_alert(
+    when: dt.datetime, events: list[dict], now: dt.datetime, preview: bool = False
+) -> str:
     mins = max(1, round((when - now).total_seconds() / 60))
     hour = when.hour % 12 or 12
     ampm = "AM" if when.hour < 12 else "PM"
@@ -71,7 +88,7 @@ def format_alert(when: dt.datetime, events: list[dict], now: dt.datetime) -> str
             line += f"\n     {' | '.join(extra)}"
         lines.append(line)
     return (
-        f"⚠️ News Alert: {mins} minit lagi\n"
+        ("📅 Preview News: " if preview else "⚠️ News Alert: ") + f"{lead_text(mins)}\n"
         f"🕘 {hour}:{when.minute:02d} {ampm} (waktu Malaysia)\n\n"
         + "\n".join(lines)
         + "\n\nExpect volatility tinggi dan spread melebar. Jaga lot dan SL, "
@@ -117,6 +134,12 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--no-image", action="store_true", help="teks sahaja")
     parser.add_argument("--save-image", help="simpan gambar (ujian)")
+    parser.add_argument(
+        "--preview-hours",
+        type=float,
+        default=float(os.environ.get("NEWS_PREVIEW_HOURS") or 0),
+        help="hantar poster semua news dalam N jam akan datang (tak ganggu amaran)",
+    )
     parser.add_argument("--state-file", default=os.environ.get("NEWS_ALERT_STATE_FILE"))
     args = parser.parse_args(argv)
 
@@ -138,16 +161,19 @@ def main(argv: list[str] | None = None) -> int:
 
     now = (args.now or dt.datetime.now(MYT)).astimezone(MYT)
     sent = load_sent(args.state_file)
-    groups = due_alerts(
-        econ_news.fetch_week(now, this_week_only=True), now, currencies, set(sent)
-    )
+    raw = econ_news.fetch_week(now, this_week_only=True)
+    preview = args.preview_hours > 0
+    if preview:
+        groups = due_alerts(raw, now, currencies, set(), 0, args.preview_hours * 60)
+    else:
+        groups = due_alerts(raw, now, currencies, set(sent))
     if not groups:
-        print("Tiada news dalam tempoh amaran.")
+        print("Tiada news dalam tempoh " + ("preview." if preview else "amaran."))
         return 0
 
     failed = 0
     for when, events in groups:
-        msg = format_alert(when, events, now)
+        msg = format_alert(when, events, now, preview)
         png = None if args.no_image else alert_image(when, events, now)
         if png and args.save_image:
             Path(args.save_image).write_bytes(png)
@@ -170,9 +196,9 @@ def main(argv: list[str] | None = None) -> int:
             except Exception as exc:  # noqa: BLE001
                 failed += 1
                 print(f"Error {chat_id}: {exc}", file=sys.stderr)
-        if ok:
+        if ok and not preview:
             sent.extend(event_key(e) for e in events)
-    if args.state_file and not args.dry_run:
+    if args.state_file and not args.dry_run and not preview:
         Path(args.state_file).parent.mkdir(parents=True, exist_ok=True)
         Path(args.state_file).write_text(json.dumps(sent[-KEEP:], ensure_ascii=False))
         out = os.environ.get("GITHUB_OUTPUT")
