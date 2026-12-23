@@ -90,18 +90,10 @@ def alert_image(
 ) -> bytes | None:
     """Gambar kad amaran; None kalau Pillow tiada atau render gagal."""
     try:
-        import quote_image
+        import news_poster
 
         mins = max(1, round((when - now).total_seconds() / 60))
-        rows = []
-        for e in events:
-            extra = []
-            if e.get("forecast"):
-                extra.append(f"Forecast {e['forecast']}")
-            if e.get("previous"):
-                extra.append(f"Previous {e['previous']}")
-            rows.append((f"{e['country']} {e['title']}", " | ".join(extra)))
-        return quote_image.render_alert(time_label(when), mins, rows)
+        return news_poster.render(when, mins, events)
     except Exception as exc:  # noqa: BLE001
         print(f"Amaran: gambar gagal ({exc}), hantar teks sahaja", file=sys.stderr)
         return None
