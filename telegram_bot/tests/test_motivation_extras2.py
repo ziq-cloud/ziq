@@ -203,10 +203,50 @@ def test_news_alert_main_sends_once(monkeypatch, tmp_path):
         mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
         mock.patch.object(news_alert, "send_telegram", lambda t, c, m: sent.append(c)),
     ):
-        args = ["--now", now, "--state-file", str(state)]
+        args = ["--now", now, "--state-file", str(state), "--no-image"]
         assert news_alert.main(args) == 0
         assert news_alert.main(args) == 0  # kali kedua tiada hantar
     assert sent == ["@aaa", "@bbb"]
+
+
+def test_news_alert_sends_photo_with_caption(monkeypatch, tmp_path):
+    pytest.importorskip("PIL")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "@aaa")
+    photos = []
+    now = (NEWS_TIME - dt.timedelta(minutes=29)).isoformat()
+    with (
+        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
+        mock.patch.object(
+            news_alert,
+            "send_photo",
+            lambda t, c, png, cap: photos.append((c, png, cap)),
+        ),
+        mock.patch.object(news_alert, "send_telegram", lambda *a: pytest.fail("teks")),
+    ):
+        assert news_alert.main(["--now", now, "--state-file", str(tmp_path / "s")]) == 0
+    ((chat, png, cap),) = photos
+    assert chat == "@aaa" and png.startswith(b"\x89PNG")
+    assert "News Alert" in cap and "USD CPI m/m" in cap
+
+
+def test_news_alert_photo_failure_falls_back_to_text(monkeypatch, tmp_path):
+    pytest.importorskip("PIL")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "@aaa")
+    texts = []
+
+    def boom(*a):
+        raise RuntimeError("photo down")
+
+    now = (NEWS_TIME - dt.timedelta(minutes=29)).isoformat()
+    with (
+        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
+        mock.patch.object(news_alert, "send_photo", boom),
+        mock.patch.object(news_alert, "send_telegram", lambda t, c, m: texts.append(c)),
+    ):
+        assert news_alert.main(["--now", now, "--state-file", str(tmp_path / "s")]) == 0
+    assert texts == ["@aaa"]
 
 
 # ---------- daily_motivation integration ----------
@@ -331,3 +371,44 @@ def test_fetch_week_only_this_week_and_quiet_404(capsys):
         assert len(news_alert.econ_news.fetch_week(NEWS_TIME)) == len(FF)
     err = capsys.readouterr().err
     assert "Amaran" not in err and "belum diterbitkan" in err
+
+
+def test_news_poster_classify_and_scenarios():
+    import news_poster
+
+    assert news_poster.classify("Core PCE Price Index m/m")[:2] == ("PCE", "INFLATION")
+    assert news_poster.classify("Unemployment Claims")[2] is True
+    assert news_poster.classify("Some New Index m/m")[0] == "SOME NEW INDEX"
+    ev = [
+        {"country": "USD", "title": "Core PCE Price Index m/m"},
+        {"country": "USD", "title": "Final GDP q/q"},
+    ]
+    assert news_poster.headline(ev) == ("US", "PCE", "INFLATION & GDP WATCH", False)
+    green, red, _ = news_poster.scenarios("USD", "PCE", False, True)
+    assert green[0] == "PCE LOWER" and green[3] == "BUY"
+    assert red[0] == "PCE HIGHER" and red[3] == "SELL"
+    # claims: nilai tinggi = USD lemah = emas BUY
+    green, red, _ = news_poster.scenarios("USD", "JOBLESS CLAIMS", True, True)
+    assert green[0] == "ABOVE FORECAST" and green[3] == "BUY"
+    assert news_poster.scenarios("EUR", "SPEECH", False, False)[0][0] == "DOVISH TONE"
+
+
+@pytest.mark.parametrize("n", [1, 2, 4, 6])
+def test_news_poster_renders_any_count(n):
+    pytest.importorskip("PIL")
+    import news_poster
+
+    events = [
+        {
+            "country": "USD",
+            "title": f"Event {i} m/m",
+            "forecast": "0.1%",
+            "previous": "0.2%",
+        }
+        for i in range(n)
+    ]
+    events[0]["forecast"] = ""
+    png = news_poster.render(
+        dt.datetime(2027, 1, 8, 21, 30, tzinfo=news_alert.MYT), 20, events
+    )
+    assert png.startswith(b"\x89PNG") and len(png) > 50_000
