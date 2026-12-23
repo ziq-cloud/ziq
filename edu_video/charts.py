@@ -20,6 +20,15 @@ from PIL import Image, ImageDraw, ImageFont
 GREEN, RED = (60, 200, 140), (224, 84, 88)
 GOLD, WHITE, MUTED = (232, 186, 96), (245, 245, 245), (150, 158, 175)
 PANEL, GRID = (16, 22, 36), (36, 44, 64)
+PANEL2 = (22, 30, 48)
+
+
+def set_theme(**colors):
+    """Override chart colours (GREEN, RED, GOLD, WHITE, MUTED, PANEL, GRID, PANEL2) before build()."""
+    g = globals()
+    for k, v in colors.items():
+        if k in ("GREEN", "RED", "GOLD", "WHITE", "MUTED", "PANEL", "GRID", "PANEL2"):
+            g[k] = tuple(v)
 FONT_DIR = "/usr/share/fonts/opentype/inter/"
 _fonts: dict = {}
 
@@ -436,7 +445,7 @@ def draw_chart(spec: dict, p: float, size=(960, 800)) -> Image.Image:
             if pp <= 0:
                 continue
             a = int(255 * _ease(pp / 0.15))
-            d.rounded_rectangle([px0, 80, px0 + pw, h - 20], radius=18, fill=(22, 30, 48, a), outline=GOLD + (a,), width=3)
+            d.rounded_rectangle([px0, 80, px0 + pw, h - 20], radius=18, fill=PANEL2 + (a,), outline=GOLD + (a,), width=3)
             d.text((px0 + pw / 2, 110), pan["tf"], font=_font("Black", 34), fill=GOLD + (a,), anchor="mm")
             d.text((px0 + pw / 2, h - 46), pan["note"], font=_font("Bold", 22), fill=WHITE + (a,), anchor="mm")
             _draw_candles(d, pan["spec"], (px0 + 10, 140, px0 + pw - 10, h - 80), min(1.0, pp), compact=True)

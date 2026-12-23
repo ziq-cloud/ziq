@@ -8,6 +8,7 @@ script.json:
   "title": "Apa Itu Pip?",
   "day": 20, "series": "Asas Forex",        # optional: badge "HARI #20 · ASAS FOREX"
   "next": "Apa itu lot size",               # optional: "Esok: ..." on the outro card
+  "style": "classic",                       # optional: classic | tiktok | neon | light
   "scenes": [
     {"heading": "Hook text", "points": [], "say": "Narration..."},
     {"heading": "Section", "points": ["line 1", "line 2"], "say": "Narration..."},
@@ -62,6 +63,40 @@ BG = (10, 14, 24)
 GOLD, GOLD_LO = (232, 186, 96), (150, 108, 40)
 WHITE, MUTED, GREEN, RED = (245, 245, 245), (150, 158, 175), (60, 200, 140), (224, 84, 88)
 PANEL = (22, 29, 46)
+SHADOW = (0, 0, 0)
+
+# Visual styles. WHITE is the main text colour and GOLD the accent in every style.
+THEMES = {
+    "classic": {"bg_kind": "glow", "caption": "box", "glow": False},
+    "tiktok": {"bg_kind": "glow", "caption": "karaoke", "glow": False},
+    "neon": {"bg_kind": "grid", "caption": "karaoke", "glow": True,
+             "BG": (3, 6, 10), "GOLD": (0, 240, 170), "WHITE": (240, 250, 255), "MUTED": (110, 140, 150),
+             "GREEN": (0, 235, 140), "RED": (255, 60, 110), "PANEL": (8, 16, 22),
+             "chart": {"PANEL": (6, 14, 20), "GRID": (0, 90, 80), "PANEL2": (8, 22, 28)}},
+    "light": {"bg_kind": "light", "caption": "box", "glow": False,
+              "BG": (246, 242, 234), "GOLD": (190, 128, 28), "WHITE": (24, 28, 38), "MUTED": (110, 112, 120),
+              "GREEN": (22, 150, 96), "RED": (206, 58, 62), "PANEL": (255, 255, 255), "SHADOW": (220, 210, 190),
+              "chart": {"PANEL": (255, 255, 255), "GRID": (222, 214, 198), "PANEL2": (250, 246, 238)}},
+}
+STYLE = dict(THEMES["classic"])
+
+
+def apply_theme(name: str):
+    """Switch the module colours (and the chart colours) to one of THEMES."""
+    global BG, GOLD, WHITE, MUTED, GREEN, RED, PANEL, SHADOW, STYLE
+    if name not in THEMES:
+        raise ValueError(f"style tidak dikenali: {name} (pilih: {', '.join(THEMES)})")
+    t = THEMES[name]
+    base = {"BG": (10, 14, 24), "GOLD": (232, 186, 96), "WHITE": (245, 245, 245), "MUTED": (150, 158, 175),
+            "GREEN": (60, 200, 140), "RED": (224, 84, 88), "PANEL": (22, 29, 46), "SHADOW": (0, 0, 0)}
+    base.update({k: v for k, v in t.items() if k.isupper()})
+    BG, GOLD, WHITE, MUTED = base["BG"], base["GOLD"], base["WHITE"], base["MUTED"]
+    GREEN, RED, PANEL, SHADOW = base["GREEN"], base["RED"], base["PANEL"], base["SHADOW"]
+    STYLE = {k: v for k, v in t.items() if not k.isupper()}
+    chart = {"GREEN": GREEN, "RED": RED, "GOLD": GOLD, "WHITE": WHITE, "MUTED": MUTED,
+             "PANEL": (16, 22, 36), "GRID": (36, 44, 64), "PANEL2": (22, 30, 48)}
+    chart.update(t.get("chart", {}))
+    charts.set_theme(**chart)
 
 _fonts: dict = {}
 
@@ -100,7 +135,8 @@ def timed_chunks(words, offset: float, end: float, max_words: int = 6):
     out = []
     for i in range(0, len(words), max_words):
         grp = words[i:i + max_words]
-        out.append([offset + grp[0][1], None, " ".join(w for w, _, _ in grp)])
+        out.append([offset + grp[0][1], None, " ".join(w for w, _, _ in grp),
+                    [(w, offset + a, offset + b) for w, a, b in grp]])
     for k in range(len(out)):
         out[k][1] = out[k + 1][0] if k + 1 < len(out) else end
     return [tuple(c) for c in out]
@@ -114,7 +150,7 @@ def caption_chunks(say: str, start: float, dur: float, max_words: int = 6):
     out, t = [], start
     for c in chunks:
         d = dur * (len(c) + 1) / total
-        out.append((t, t + d, c))
+        out.append((t, t + d, c, None))
         t += d
     return out
 
@@ -263,9 +299,19 @@ def background(candles: bool = True) -> Image.Image:
     r = np.sqrt(((xx - W / 2) / W) ** 2 + ((yy - H * 0.35) / H) ** 2)
     glow = np.clip(1 - r * 1.7, 0, 1) ** 2
     bg = np.zeros((H, W, 3), np.float32)
-    for i, g in enumerate((40, 30, 10)):
+    kind = STYLE.get("bg_kind", "glow")
+    tint = {"glow": (40, 30, 10), "grid": (0, 34, 28), "light": (8, 4, -6)}[kind]
+    for i, g in enumerate(tint):
         bg[..., i] = BG[i] + glow * g
     img = Image.fromarray(bg.clip(0, 255).astype(np.uint8)).convert("RGBA")
+    if kind == "grid":
+        gl = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        gd = ImageDraw.Draw(gl)
+        for x in range(0, W + 1, 90):
+            gd.line([(x, 0), (x, H)], fill=GOLD + (14,), width=1)
+        for y in range(0, H + 1, 90):
+            gd.line([(0, y), (W, y)], fill=GOLD + (14,), width=1)
+        img.alpha_composite(gl)
     # faint candlestick chart in the lower half
     lay = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(lay)
@@ -285,14 +331,15 @@ def background(candles: bool = True) -> Image.Image:
     for i, (o, h, l, c) in enumerate(cs):
         if not candles:
             break
-        col = (GREEN if c >= o else RED) + (38,)
+        col = (GREEN if c >= o else RED) + (60 if STYLE.get("bg_kind") == "grid" else 38,)
         x = i * cw + cw / 2
         d.line([(x, y(h)), (x, y(l))], fill=col, width=3)
         d.rectangle([x - cw * 0.3, min(y(o), y(c)), x + cw * 0.3, max(y(o), y(c)) + 2], fill=col)
     img.alpha_composite(lay)
     # header
     d = ImageDraw.Draw(img)
-    d.rounded_rectangle([60, 90, W - 60, 190], radius=28, fill=PANEL + (235,))
+    d.rounded_rectangle([60, 90, W - 60, 190], radius=28, fill=PANEL + (235,),
+                        outline=(GOLD + (120,)) if STYLE.get("bg_kind") != "glow" else None, width=2)
     d.ellipse([90, 118, 134, 162], fill=GOLD)
     d.text((112, 140), "FX", font=font("Black", 18), fill=BG, anchor="mm")
     d.text((152, 140), BRAND, font=font("ExtraBold", 34), fill=WHITE, anchor="lm")
@@ -312,6 +359,13 @@ def text_layer(lines, f, fill, line_h, x=None, anchor="mm"):
             d.text((W / 2, i * line_h + line_h / 2), ln, font=f, fill=fill, anchor="mm")
         else:
             d.text((x, i * line_h + line_h / 2), ln, font=f, fill=fill, anchor="lm")
+    if STYLE.get("glow"):
+        from PIL import ImageFilter
+        a = lay.getchannel("A").filter(ImageFilter.GaussianBlur(12)).point(lambda v: int(v * 0.55))
+        halo = Image.new("RGBA", lay.size, GOLD + (0,))
+        halo.putalpha(a)
+        halo.alpha_composite(lay)
+        lay = halo
     return lay, h
 
 
@@ -334,13 +388,48 @@ def paste_at(img, lay, x, y, alpha=1.0):
     img.alpha_composite(lay, (int(x), int(y)))
 
 
+def draw_karaoke(img, words, t):
+    """Big centred caption; the word being spoken sits on an accent-coloured pill."""
+    d = ImageDraw.Draw(img)
+    f = font("Black", 66)
+    space = f.getlength(" ") + 12
+    stroke = (0, 0, 0) if STYLE.get("bg_kind") != "light" else (255, 255, 255)
+    lines, cur, cur_w = [], [], 0.0
+    for w in words:
+        ww = f.getlength(w[0])
+        if cur and cur_w + space + ww > W - 180:
+            lines.append(cur)
+            cur, cur_w = [], 0.0
+        cur.append(w)
+        cur_w += (space if len(cur) > 1 else 0) + ww
+    if cur:
+        lines.append(cur)
+    lh = 100
+    top = 1650 - lh * len(lines)
+    for li, ln in enumerate(lines):
+        total = sum(f.getlength(w[0]) for w in ln) + space * (len(ln) - 1)
+        x = W / 2 - total / 2
+        y = top + li * lh + lh / 2
+        for word, a, b in ln:
+            ww = f.getlength(word)
+            if a <= t < max(b, a + 0.12):
+                d.rounded_rectangle([x - 12, y - 44, x + ww + 12, y + 42], radius=16, fill=GOLD)
+                d.text((x + ww / 2, y), word, font=f, fill=BG if STYLE.get("bg_kind") != "light" else (255, 255, 255),
+                       anchor="mm")
+            else:
+                d.text((x + ww / 2, y), word, font=f, fill=WHITE if t >= a else MUTED, anchor="mm",
+                       stroke_width=6, stroke_fill=stroke)
+            x += ww + space
+
+
 class Scene:
     def __init__(self, idx, n, data, start, dur, badge=""):
         self.idx, self.n, self.start, self.dur = idx, n, start, dur
         self.badge = badge
         self.kind = "hook" if idx == 0 else ("takeaway" if idx == n - 1 else "body")
         words = data.get("_words")
-        self.caps = (timed_chunks(words, start, start + dur) if words
+        mw = 4 if STYLE.get("caption") == "karaoke" else 6
+        self.caps = (timed_chunks(words, start, start + dur, max_words=mw) if words
                      else caption_chunks(data["say"], start, dur))
         heading = data.get("heading", "")
         points = data.get("points", [])
@@ -427,7 +516,10 @@ class Scene:
                 y += h + (24 if self.chart else 50)
 
         # caption
-        for c0, c1, txt in self.caps:
+        for c0, c1, txt, cw in self.caps:
+            if c0 <= t < c1 and txt and cw and STYLE.get("caption") == "karaoke":
+                draw_karaoke(img, cw, t)
+                break
             if c0 <= t < c1 and txt:
                 f = font("Bold", 46)
                 lines = wrap(txt, f, W - 220)
@@ -435,7 +527,7 @@ class Scene:
                 top = 1700 - box_h
                 d.rounded_rectangle([90, top, W - 90, top + box_h], radius=24, fill=(0, 0, 0, 170))
                 for i, ln in enumerate(lines):
-                    d.text((W / 2, top + 20 + 64 * i + 32), ln, font=f, fill=WHITE, anchor="mm")
+                    d.text((W / 2, top + 20 + 64 * i + 32), ln, font=f, fill=(245, 245, 245), anchor="mm")
                 break
 
 
@@ -498,7 +590,7 @@ def make_cover(script: dict, badge: str, path: str):
         d.text((W / 2, top - 110), badge, font=bf, fill=BG, anchor="mm")
     for i, ln in enumerate(lines):
         y = top + lh * i + lh / 2
-        d.text((W / 2 + 5, y + 6), ln, font=f, fill=(0, 0, 0), anchor="mm")
+        d.text((W / 2 + 5, y + 6), ln, font=f, fill=SHADOW, anchor="mm")
         d.text((W / 2, y), ln, font=f, fill=GOLD if i == len(lines) - 1 else WHITE, anchor="mm")
     y = top + lh * len(lines) + 50
     d.rounded_rectangle([W / 2 - 130, y, W / 2 + 130, y + 14], radius=7, fill=GOLD)
@@ -507,6 +599,7 @@ def make_cover(script: dict, badge: str, path: str):
 
 
 def render(script: dict, out_path: str, cache_dir: str) -> float:
+    apply_theme(os.environ.get("EDU_STYLE") or script.get("style") or "classic")
     scenes = script["scenes"]
     if len(scenes) < 3:
         raise ValueError("perlukan sekurang-kurangnya 3 scene (hook, isi, takeaway)")
