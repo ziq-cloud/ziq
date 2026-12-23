@@ -23,6 +23,7 @@ from pathlib import Path
 import econ_news
 from daily_education import send_telegram
 from daily_motivation import parse_chat_ids
+from telegram_send import send_photo
 
 MYT = dt.timezone(dt.timedelta(hours=8))
 MIN_LEAD = 8  # minit
@@ -78,6 +79,34 @@ def format_alert(when: dt.datetime, events: list[dict], now: dt.datetime) -> str
     )
 
 
+def time_label(when: dt.datetime) -> str:
+    hour = when.hour % 12 or 12
+    ampm = "AM" if when.hour < 12 else "PM"
+    return f"{hour}:{when.minute:02d} {ampm} (waktu Malaysia)"
+
+
+def alert_image(
+    when: dt.datetime, events: list[dict], now: dt.datetime
+) -> bytes | None:
+    """Gambar kad amaran; None kalau Pillow tiada atau render gagal."""
+    try:
+        import quote_image
+
+        mins = max(1, round((when - now).total_seconds() / 60))
+        rows = []
+        for e in events:
+            extra = []
+            if e.get("forecast"):
+                extra.append(f"Forecast {e['forecast']}")
+            if e.get("previous"):
+                extra.append(f"Previous {e['previous']}")
+            rows.append((f"{e['country']} {e['title']}", " | ".join(extra)))
+        return quote_image.render_alert(time_label(when), mins, rows)
+    except Exception as exc:  # noqa: BLE001
+        print(f"Amaran: gambar gagal ({exc}), hantar teks sahaja", file=sys.stderr)
+        return None
+
+
 def load_sent(path: str | None) -> list[str]:
     if not path:
         return []
@@ -94,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--now", type=dt.datetime.fromisoformat, help="paksa masa (ujian)"
     )
+    parser.add_argument("--no-image", action="store_true", help="teks sahaja")
+    parser.add_argument("--save-image", help="simpan gambar (ujian)")
     parser.add_argument("--state-file", default=os.environ.get("NEWS_ALERT_STATE_FILE"))
     args = parser.parse_args(argv)
 
@@ -125,13 +156,23 @@ def main(argv: list[str] | None = None) -> int:
     failed = 0
     for when, events in groups:
         msg = format_alert(when, events, now)
+        png = None if args.no_image else alert_image(when, events, now)
+        if png and args.save_image:
+            Path(args.save_image).write_bytes(png)
         if args.dry_run:
             print(msg + "\n")
             continue
         ok = False
         for chat_id in chat_ids:
             try:
-                send_telegram(token, chat_id, msg)
+                if png:
+                    try:
+                        send_photo(token, chat_id, png, msg)
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"Amaran: gambar gagal ke {chat_id} ({exc}), hantar teks")
+                        send_telegram(token, chat_id, msg)
+                else:
+                    send_telegram(token, chat_id, msg)
                 ok = True
                 print(f"Amaran dihantar ke {chat_id}: {[e['title'] for e in events]}")
             except Exception as exc:  # noqa: BLE001

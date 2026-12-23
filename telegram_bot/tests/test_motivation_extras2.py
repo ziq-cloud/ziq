@@ -203,10 +203,50 @@ def test_news_alert_main_sends_once(monkeypatch, tmp_path):
         mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
         mock.patch.object(news_alert, "send_telegram", lambda t, c, m: sent.append(c)),
     ):
-        args = ["--now", now, "--state-file", str(state)]
+        args = ["--now", now, "--state-file", str(state), "--no-image"]
         assert news_alert.main(args) == 0
         assert news_alert.main(args) == 0  # kali kedua tiada hantar
     assert sent == ["@aaa", "@bbb"]
+
+
+def test_news_alert_sends_photo_with_caption(monkeypatch, tmp_path):
+    pytest.importorskip("PIL")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "@aaa")
+    photos = []
+    now = (NEWS_TIME - dt.timedelta(minutes=29)).isoformat()
+    with (
+        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
+        mock.patch.object(
+            news_alert,
+            "send_photo",
+            lambda t, c, png, cap: photos.append((c, png, cap)),
+        ),
+        mock.patch.object(news_alert, "send_telegram", lambda *a: pytest.fail("teks")),
+    ):
+        assert news_alert.main(["--now", now, "--state-file", str(tmp_path / "s")]) == 0
+    ((chat, png, cap),) = photos
+    assert chat == "@aaa" and png.startswith(b"\x89PNG")
+    assert "News Alert" in cap and "USD CPI m/m" in cap
+
+
+def test_news_alert_photo_failure_falls_back_to_text(monkeypatch, tmp_path):
+    pytest.importorskip("PIL")
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "T")
+    monkeypatch.setenv("TELEGRAM_MOTIVATION_CHAT_ID", "@aaa")
+    texts = []
+
+    def boom(*a):
+        raise RuntimeError("photo down")
+
+    now = (NEWS_TIME - dt.timedelta(minutes=29)).isoformat()
+    with (
+        mock.patch.object(news_alert.econ_news, "fetch_week", lambda n, **k: FF),
+        mock.patch.object(news_alert, "send_photo", boom),
+        mock.patch.object(news_alert, "send_telegram", lambda t, c, m: texts.append(c)),
+    ):
+        assert news_alert.main(["--now", now, "--state-file", str(tmp_path / "s")]) == 0
+    assert texts == ["@aaa"]
 
 
 # ---------- daily_motivation integration ----------
