@@ -127,7 +127,9 @@ def test_weekend_filler_bars_removed():
     assert market_open(fri) and not market_open(fri + dt.timedelta(minutes=5))
     assert not market_open(dt.datetime(2026, 12, 5, 12, tzinfo=UTC))
     assert not market_open(dt.datetime(2026, 12, 6, 21, 55, tzinfo=UTC))
-    assert market_open(dt.datetime(2026, 12, 6, 22, 0, tzinfo=UTC))
+    assert not market_open(dt.datetime(2026, 12, 6, 22, 55, tzinfo=UTC))  # musim sejuk: buka 18:00 New York
+    assert market_open(dt.datetime(2026, 12, 6, 23, 0, tzinfo=UTC))
+    assert market_open(dt.datetime(2026, 7, 5, 22, 0, tzinfo=UTC))
     cs = [A.Candle(fri + dt.timedelta(hours=h), 1, 1, 1, 1) for h in range(0, 60)]
     assert all(market_open(c.t) for c in drop_closed_market(cs))
 

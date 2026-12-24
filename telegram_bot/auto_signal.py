@@ -50,6 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from engine.indicators import atr, ema, rsi  # noqa: E402
+from engine.market import market_open  # noqa: E402
 
 OUTPUT_SIZE = 5000
 MODEL = "claude-opus-5-5"
@@ -653,6 +654,27 @@ def fetch_candles(symbol: str, interval: str = "15min", size: int = OUTPUT_SIZE)
         return parse_candles(json.loads(resp.read()))
 
 
+def cached_h1(path: Path, symbol: str, now: dt.datetime) -> list[Candle]:
+    """Candle H1 dengan cache: request baru hanya bila candle H1 terakhir yang tutup belum ada (~1x sejam)."""
+    want = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=1)
+    try:
+        saved = json.loads(path.read_text())
+        rows = [Candle(dt.datetime.fromisoformat(t), o, h, lo, c) for t, o, h, lo, c in saved[symbol]]
+        if rows[-1].t >= want:
+            return rows
+    except (OSError, ValueError, KeyError, IndexError, TypeError):
+        saved = {}
+    # hanya candle yang dah tutup disimpan: candle separuh siap tak boleh dianggap muktamad
+    rows = closed_only(fetch_candles(symbol, "1h"), now, 60)
+    saved[symbol] = [[c.t.isoformat(), c.o, c.h, c.l, c.c] for c in rows]
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(saved))
+    except OSError as exc:
+        print(f"Amaran: cache H1 gagal disimpan: {exc}", file=sys.stderr)
+    return rows
+
+
 def closed_only(candles: list[Candle], now: dt.datetime, minutes: int = 15) -> list[Candle]:
     step = dt.timedelta(minutes=minutes)
     return [c for c in candles if c.t + step <= now]
@@ -701,6 +723,8 @@ def fresh_signals(candles: list[Candle], symbol: str, now: dt.datetime, sent: se
     det = Detector(candles, tf)
     out = []
     for i in range(max(0, len(candles) - 2), len(candles)):
+        if not market_open(candles[i].t):  # candle palsu masa market tutup (hujung minggu, cuti)
+            continue
         s = det.check(i, symbol)
         if not s:
             continue
@@ -1655,14 +1679,16 @@ def main(argv: list[str] | None = None) -> int:
     chart_dir = Path(args.chart_dir)
     chart_dir.mkdir(parents=True, exist_ok=True)
     errors = 0
-    # 2 request setiap run (5min + 1h): ~580 sehari, bawah had percuma Twelve Data (800)
+    # 5min setiap run, 1h sekali sejam (cache): ~312 request sehari, bawah had percuma Twelve Data (800)
     sources = {"5min", "1h"}
 
     for symbol in [x.strip() for x in args.symbols.split(",") if x.strip()]:
         data: dict[str, list[Candle]] = {}
         for src in sorted(sources):
             try:
-                data[src] = closed_only(fetch_candles(symbol, src), now, SOURCE_MIN[src])
+                data[src] = closed_only(
+                    cached_h1(state_path.parent / "candles_1h.json", symbol, now) if src == "1h"
+                    else fetch_candles(symbol, src), now, SOURCE_MIN[src])
             except Exception as exc:  # noqa: BLE001
                 print(f"Error {symbol} {src}: {exc}", file=sys.stderr)
                 errors += 1

@@ -24,7 +24,7 @@ on:
 # setiap run imbas setiap 5 minit selama SCAN_MINUTES (~5.7 jam), kemudian MULAKAN SENDIRI run
 # seterusnya (workflow_dispatch) selagi market buka. Cron di atas hanya sandaran (cth Ahad 22:00 UTC
 # bila market buka semula). Run seterusnya menunggu (queue) supaya hanya satu imbasan berjalan:
-# Twelve Data kekal ~2 request / 5 minit (~580 sehari, had 800). Untuk hentikan bot: Actions ->
+# Twelve Data: 5min setiap imbasan + 1h sekali sejam (~312 sehari, had 800). Untuk hentikan bot: Actions ->
 # workflow ini -> "..." -> Disable workflow.
 concurrency:
   group: auto-signal${{ (inputs.test || inputs.demo) && '-test' || '' }}
@@ -62,6 +62,10 @@ jobs:
           end=$((SECONDS + SCAN_MINUTES * 60)); failed=0
           while :; do
             if ! python telegram_bot/market_status.py; then
+              # hampir buka: tunggu dalam run ini (elak run pendek sambung-menyambung)
+              if python telegram_bot/market_status.py --within 60 && [ $((SECONDS + 300)) -lt "$end" ]; then
+                sleep 300; continue
+              fi
               echo "Market tutup: hentikan imbasan"; break
             fi
             python telegram_bot/auto_signal.py || failed=1

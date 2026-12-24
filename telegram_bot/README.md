@@ -223,7 +223,7 @@ Folder `engine/` ialah enjin confirmation berwajaran. Ia **jalan selari** dengan
 - Keadaan pasaran (9 kelas): Strong/Weak Bullish/Bearish, Sideways, High/Low Volatility, Potential Reversal, Breakout. Keadaan Sideways, Low Volatility, volatiliti melampau, atau arah lawan keadaan pasaran akan memberi `NO TRADE – WAIT FOR CONFIRMATION`.
 - Anti-repaint:
   - candle tutup sahaja; swing disahkan selepas 3 candle; TF besar guna candle yang dah tutup;
-  - candle palsu hujung minggu Twelve Data (Jumaat 21:00 – Ahad 22:00 UTC) dibuang;
+  - candle palsu masa market tutup (Jumaat 21:00 – Ahad 18:00 New York, Krismas, Tahun Baru, Good Friday) dibuang; sistem lama pula tak hantar signal dari candle itu;
   - satu signal setiap zon/sweep, cooldown 6 candle.
 - Semua setting dalam `engine/config.py`. Boleh override dengan Variables:
   - `SIGNAL_ENGINE_MODE` (`shadow` / `off`)
@@ -257,7 +257,7 @@ Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
 
 Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
 
-Nota: GitHub sering terlepas jadual cron (14–18 Dis: ada hari bot jalan ~1.4 jam sahaja). Kini setiap run imbas setiap 5 minit selama ~5.7 jam, kemudian mulakan sendiri run seterusnya selagi market buka (24/5). Cron hanya sandaran, contohnya Ahad 22:00 UTC bila market buka semula. Untuk hentikan bot: tab Actions → "Telegram auto signal" → "..." → Disable workflow. Hantar Telegram yang gagal (sambungan putus/timeout) dicuba semula 2 kali secara automatik. Repo ini public, jadi minit GitHub Actions percuma. Kredit Twelve Data: ~580 request sehari (had percuma 800).
+Nota: GitHub sering terlepas jadual cron (14–18 Dis: ada hari bot jalan ~1.4 jam sahaja). Kini setiap run imbas setiap 5 minit selama ~5.7 jam, kemudian mulakan sendiri run seterusnya selagi market buka (24/5). Cron hanya sandaran, contohnya Ahad 22:00 UTC bila market buka semula. Untuk hentikan bot: tab Actions → "Telegram auto signal" → "..." → Disable workflow. Hantar Telegram yang gagal (sambungan putus/timeout) dicuba semula 2 kali secara automatik. Repo ini public, jadi minit GitHub Actions percuma. Kredit Twelve Data: ~312 request sehari (had percuma 800): 5min setiap imbasan, 1h sekali sejam (cache `signal_state/candles_1h.json`).
 
 ## Laporan mingguan
 Setiap Sabtu 10:13 pagi MYT, workflow "Telegram laporan mingguan signal" hantar ke group: total signal, win, loss, open, win rate, TP1 hit rate (peratus signal yang sampai TP1) dan pips (7 hari lepas). Pips dikira ikut pengurusan signal: 25% di setiap TP, SL dianjak selepas TP1. Spread belum ditolak. Data diambil dari `signal_state/history.jsonl` (signal yang dihantar mulai 20 Dis 2026). Untuk tengok dulu tanpa hantar: Actions → "Telegram laporan mingguan signal" → Run workflow (preview ditanda) → baca log.

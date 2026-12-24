@@ -7,12 +7,15 @@ diketahui selepas candle p+n tutup. Jadi memotong data selepas i tidak mengubah 
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass, field
+from zoneinfo import ZoneInfo
 
 from .config import EngineConfig
 from .indicators import atr, ema, rolling_percentile, rsi
 
 BUY, SELL = "BUY", "SELL"
+NEW_YORK = ZoneInfo("America/New_York")
 
 
 @dataclass
@@ -349,17 +352,38 @@ def _take(pool: list, taken_day: set, price: float, name: str, prev_sess) -> Non
         taken_day.add(("SH" if name.startswith("HIGH") else "SL") + prev_sess[0])
 
 
+def _easter(year: int) -> dt.date:
+    """Ahad Easter (algoritma Gregorian tanpa nama)."""
+    a, b, c = year % 19, year // 100, year % 100
+    h = (19 * a + b - b // 4 - (b - (b + 8) // 25 + 1) // 3 + 15) % 30
+    k = (32 + 2 * (b % 4) + 2 * (c // 4) - h - c % 4) % 7
+    m = (a + 11 * h + 22 * k) // 451
+    month, day = divmod(h + k - 7 * m + 114, 31)
+    return dt.date(year, month, day + 1)
+
+
+def holiday_closed(t) -> bool:
+    """Cuti penuh pasaran emas (UTC): Krismas, Tahun Baru dan Good Friday."""
+    md, h = (t.month, t.day), t.hour
+    if (md == (12, 24) and h >= 19) or (md == (12, 25) and h < 23):  # 24 Dis tutup awal
+        return True
+    if (md == (12, 31) and h >= 22) or (md == (1, 1) and h < 23):
+        return True
+    good_friday = _easter(t.year) - dt.timedelta(days=2)
+    return t.date() == good_friday or (t.date() == good_friday - dt.timedelta(days=1) and h >= 21)
+
+
 def market_open(t) -> bool:
-    """XAU/USD dagang Ahad 22:00 UTC hingga Jumaat 21:00 UTC. Twelve Data hantar candle mendatar
-    (palsu) di luar waktu ini; candle itu merosakkan EMA/ATR dan mesti dibuang."""
+    """XAU/USD dagang Ahad 18:00 New York (22:00 UTC musim panas, 23:00 UTC musim sejuk) hingga Jumaat
+    21:00 UTC, kecuali cuti. Twelve Data hantar candle mendatar (palsu) di luar waktu ini."""
     wd, h = t.weekday(), t.hour
     if wd == 5:
         return False
     if wd == 4 and h >= 21:
         return False
-    if wd == 6 and h < 22:
+    if wd == 6 and (h < 22 or t.astimezone(NEW_YORK).hour < 18):
         return False
-    return True
+    return not holiday_closed(t)
 
 
 def drop_closed_market(candles: list) -> list:
