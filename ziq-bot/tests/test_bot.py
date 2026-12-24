@@ -258,3 +258,59 @@ def test_price_text():
           bar("2026-12-18 07:05", 3695, 3696, 3680, 3682.5)]
     t = content.price_text(m5)
     assert "3682.50" in t and "turun 7.50" in t and "3700.00" in t and "3680.00" in t
+
+
+# ---------------------------------------------------------------- news countdown alerts
+
+def test_due_alerts_30_then_5_minutes():
+    from datetime import timedelta
+    t = datetime(2026, 12, 10, 21, 30, tzinfo=market.MYT)  # CPI + Claims, 8:30 ET
+    sent = set()
+    assert news.due_alerts(ROWS, t - timedelta(minutes=31), sent) == []
+    due = news.due_alerts(ROWS, t - timedelta(minutes=30), sent)
+    assert len(due) == 1 and due[0]["lead"] == 30 and due[0]["mins"] == 30
+    assert {e["title"] for e in due[0]["events"]} == {"CPI m/m", "Unemployment Claims"}
+    sent.update(due[0]["keys"])
+    assert news.due_alerts(ROWS, t - timedelta(minutes=20), sent) == []  # no repeat
+    due = news.due_alerts(ROWS, t - timedelta(minutes=5), sent)
+    assert [d["lead"] for d in due] == [5]
+    sent.update(due[0]["keys"])
+    assert news.due_alerts(ROWS, t - timedelta(minutes=2), sent) == []
+    assert news.due_alerts(ROWS, t, sent) == []  # released: nothing
+
+
+def test_due_alerts_late_start_sends_only_nearest():
+    from datetime import timedelta
+    t = datetime(2026, 12, 10, 21, 30, tzinfo=market.MYT)
+    sent = set()
+    due = news.due_alerts(ROWS, t - timedelta(minutes=4), sent)  # bot woke up late
+    assert [d["lead"] for d in due] == [5] and due[0]["mins"] == 4
+    sent.update(due[0]["keys"])
+    assert news.due_alerts(ROWS, t - timedelta(minutes=3), sent) == []
+
+
+def test_news_alert_text():
+    now = datetime(2026, 12, 10, 21, 0, tzinfo=market.MYT)
+    due = news.due_alerts(ROWS, now, set())[0]
+    zones = [{"num": 1, "kind": "RESISTANCE", "lo": 2660, "hi": 2665, "rng": "2660–2665", "blocks": []},
+             {"num": 2, "kind": "SUPPORT", "lo": 2630, "hi": 2635, "rng": "2630–2635", "blocks": []},
+             {"num": 3, "kind": "SUPPORT", "lo": 2600, "hi": 2605, "rng": "2600–2605", "blocks": []}]
+    txt = news.news_alert_text(due, price=2648.5, zones=zones)
+    assert "30 MINIT LAGI" in txt and "9:30 PM" in txt
+    assert "CPI m/m" in txt and "Forecast 0.0%" in txt and "Previous 0.4%" in txt
+    assert "2660–2665" in txt and "2630–2635" in txt and "2600–2605" not in txt  # nearest each side
+    assert "2648.50" in txt and "Bukan nasihat kewangan" in txt
+    bare = news.news_alert_text(news.due_alerts(ROWS, now.replace(minute=26), set())[0])
+    assert "4 MINIT LAGI" in bare and "Harga sekarang" not in bare
+
+
+def test_news_alert_check_posts_once(monkeypatch):
+    sent = []
+    monkeypatch.setattr(news, "_load", lambda: ROWS)
+    monkeypatch.setattr(bot, "_zones_and_price", lambda now: ((), None))
+    monkeypatch.setattr(bot, "send_text", lambda chat, text, reply_to=None: sent.append(text))
+    monkeypatch.setattr(bot, "_news_sent", set())
+    now = datetime(2026, 12, 10, 21, 0, tzinfo=market.MYT)
+    assert bot.news_alert_check(now) == 1 and "30 MINIT LAGI" in sent[0]
+    assert bot.news_alert_check(now.replace(minute=10)) == 0
+    assert bot.news_alert_check(now.replace(minute=25)) == 1 and "5 MINIT LAGI" in sent[1]

@@ -22,6 +22,12 @@ Setiap 5 minit semasa market buka, bot semak harga M5 dengan zon dalam outlook h
 - `ALERT_EVERY_MIN` tukar selang semakan (default 5). Setiap semakan guna 1 request Twelve Data (~290 sehari, had percuma 800).
 - Supaya alert jalan, bot ping URL sendiri setiap 10 minit supaya Render tak tidurkan bot. Satu servis yang hidup 24 jam guna ~744 jam sebulan, bawah had percuma Render 750 jam (jika tiada servis percuma lain).
 
+### Alert sebelum news (automatik)
+Bot post ke group **30 minit** dan **5 minit** sebelum setiap news high impact USD (waktu Malaysia). Post tu ada nama news, forecast dan previous, jangkaan kesan pada USD/gold, harga sekarang dengan support dan resistance terdekat dari outlook hari ini, dan peringatan elak entry 15 minit sebelum/selepas news. News yang keluar serentak (contoh CPI + Claims) digabung dalam satu post. Kalau bot terlambat bangun, ia hantar satu alert sahaja dengan minit yang betul.
+- Kalendar diambil dari feed news yang sama dengan `/news` (cache 30 minit). Tak guna kuota Twelve Data, kecuali harga M5 yang biasanya dah ada dalam cache.
+- `NEWS_ALERTS=off` dalam Render Environment untuk matikan.
+- `NEWS_ALERT_LEADS` tukar masa alert, contoh `60,15,5` (default `30,5`).
+
 Boleh juga tag bot, contohnya `@ZIQAGENT mapping gold`, `@ZIQAGENT direction`, `@ZIQAGENT support mana`, atau reply pada mesej bot.
 
 Analisis berasaskan rule, tanpa AI:

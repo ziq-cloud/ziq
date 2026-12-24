@@ -13,6 +13,8 @@ Environment:
   WEBHOOK_SECRET       optional; defaults to a value derived from the token
   ALERT_CHAT_ID        chat for zone alerts (default: first ALLOWED_CHAT_IDS); ZONE_ALERTS=off disables
   ALERT_EVERY_MIN      minutes between zone checks (default 5)
+  NEWS_ALERTS          on/off: countdown posts before high-impact USD news (default on)
+  NEWS_ALERT_LEADS     minutes before the release, comma-separated (default 30,5)
 """
 import hashlib
 import json
@@ -282,7 +284,7 @@ class Hook(BaseHTTPRequestHandler):
         pass
 
 
-STATUS = {"getMe": "not run", "setWebhook": "not run", "alerts": "not run"}
+STATUS = {"getMe": "not run", "setWebhook": "not run", "alerts": "not run", "news_alerts": "not run"}
 
 
 def status_text():
@@ -294,6 +296,7 @@ def status_text():
             f"getMe: {STATUS['getMe']}\n"
             f"setWebhook: {STATUS['setWebhook']}\n"
             f"zone alerts: {STATUS['alerts']}\n"
+            f"news alerts: {STATUS['news_alerts']}\n"
             f"twelvedata key set: {'yes' if market.TD_KEY and market.TD_KEY != 'proxy-injected' else 'NO'}\n")
 
 
@@ -354,6 +357,45 @@ def alert_loop():
         time.sleep(ALERT_EVERY * 60)
 
 
+NEWS_ON = os.environ.get("NEWS_ALERTS", "on").lower() not in ("off", "0", "false", "no")
+NEWS_LEADS = tuple(sorted({int(x) for x in os.environ.get("NEWS_ALERT_LEADS", "30,5").split(",") if x.strip().isdigit()},
+                          reverse=True)) or news.LEADS
+_news_sent = set()
+
+
+def _zones_and_price(now):
+    """Today's outlook zones and the latest M5 close (cached bars); ((), None) when unavailable."""
+    try:
+        txt = content.fetch(f"outlooks/{content.trading_days(now)[0]}.md", ttl=600)
+        zones = content.outlook_zones(txt) if txt else []
+        if not zones:
+            return (), None
+        return zones, market.bars("m5")[-1]["c"]
+    except Exception:
+        return (), None
+
+
+def news_alert_check(now=None):
+    """One countdown pass: post once per lead (default 30 and 5 min) before each high-impact USD release."""
+    now = now or datetime.now(market.MYT)
+    due = news.due_alerts(news._load(), now, _news_sent, NEWS_LEADS)
+    for a in due:
+        _news_sent.update(a["keys"])
+        zones, price = _zones_and_price(now)
+        send_text(ALERT_CHAT, news.news_alert_text(a, price, zones))
+    STATUS["news_alerts"] = f"last check {now:%Y-%m-%d %H:%M} MYT, sent {len(_news_sent)} marks"
+    return len(due)
+
+
+def news_alert_loop():
+    while True:
+        try:
+            news_alert_check()
+        except Exception as e:
+            STATUS["news_alerts"] = f"error {type(e).__name__}"
+        time.sleep(60)
+
+
 def keepalive_loop(public):
     """Render free services sleep after 15 min without inbound traffic; ping our own URL."""
     while True:
@@ -377,8 +419,10 @@ def serve():
         print("PUBLIC_URL / RENDER_EXTERNAL_URL not set: webhook not registered", flush=True)
     if ALERTS_ON and ALERT_CHAT:
         threading.Thread(target=alert_loop, daemon=True).start()
-        if public:
-            threading.Thread(target=keepalive_loop, args=(public,), daemon=True).start()
+    if NEWS_ON and ALERT_CHAT:
+        threading.Thread(target=news_alert_loop, daemon=True).start()
+    if (ALERTS_ON or NEWS_ON) and ALERT_CHAT and public:
+        threading.Thread(target=keepalive_loop, args=(public,), daemon=True).start()
     ThreadingHTTPServer(("0.0.0.0", port), Hook).serve_forever()
 
 

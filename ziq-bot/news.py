@@ -156,3 +156,69 @@ def expectation(ev):
 
 def release_events(words=(), now=None):
     return next_release(_load(), now, words)
+
+
+# ---------------------------------------------------------------- countdown alerts
+
+LEADS = (30, 5)  # minutes before a high-impact USD release
+DISCLAIMER = "⚠️ Bukan nasihat kewangan. Untuk tujuan pendidikan sahaja."
+
+
+def due_alerts(rows, now=None, sent=(), leads=LEADS):
+    """Countdown alerts to post now: [{dt, lead, mins, events, keys}].
+
+    For each upcoming release time, the smallest lead whose window has opened (release - lead <= now)
+    is due, unless already in `sent`. `keys` marks that lead and every larger one as done, so a bot
+    that wakes up late posts one alert, not two."""
+    now = now or datetime.now(MYT)
+    groups = {}
+    for e in upcoming(rows, now, limit=50):
+        if e["dt"] > now:
+            groups.setdefault(e["dt"], []).append(e)
+    out = []
+    for dt in sorted(groups):
+        secs = (dt - now).total_seconds()
+        hit = [lead for lead in leads if secs <= lead * 60]
+        if not hit:
+            continue
+        lead = min(hit)
+        stamp = dt.isoformat()
+        if (stamp, lead) in sent:
+            continue
+        out.append({"dt": dt, "lead": lead, "mins": max(1, int(-(-secs // 60))), "events": groups[dt],
+                    "keys": [(stamp, x) for x in hit]})
+    return out
+
+
+def _nearest(zones, price):
+    below = [z for z in zones if z["hi"] < price]
+    above = [z for z in zones if z["lo"] > price]
+    inside = [z for z in zones if z["lo"] <= price <= z["hi"]]
+    res = min(above, key=lambda z: z["lo"] - price, default=None)
+    sup = min(below, key=lambda z: price - z["hi"], default=None)
+    return inside, res, sup
+
+
+def news_alert_text(alert, price=None, zones=()):
+    """Group post for one countdown alert; zones/price (from today's outlook) are optional."""
+    lines = [f"⏰ ZIQFX NEWS ALERT | {alert['mins']} MINIT LAGI", f"🗓 {fmt_time(alert['dt'])} (waktu Malaysia)", ""]
+    for e in alert["events"]:
+        lines.append(f"🔴 USD — {e['title']}")
+        if e["source"] != "fxmacrodata" and (e["forecast"] != "—" or e["previous"] != "—"):
+            lines.append(f"   Forecast {e['forecast']} | Previous {e['previous']}")
+        s = expectation(e)
+        if s:
+            lines.append("   Jangkaan: USD lebih kuat → gold cenderung tertekan" if s > 0 else
+                         "   Jangkaan: USD lebih lemah → gold cenderung disokong")
+    if price is not None and zones:
+        inside, res, sup = _nearest(zones, price)
+        lines += ["", f"📍 Harga sekarang: {price:.2f}"]
+        for z in inside:
+            lines.append(f"⚠️ Harga dalam ZONE {z['num']} — {z['kind']} {z['rng']}")
+        if res:
+            lines.append(f"🔴 Resistance terdekat: ZONE {res['num']} {res['rng']}")
+        if sup:
+            lines.append(f"🟢 Support terdekat: ZONE {sup['num']} {sup['rng']}")
+    lines += ["", "🚫 Elak entry baru 15 minit sebelum dan selepas news. Spread dan slippage boleh melebar.",
+              "🛡 Yang ada posisi: pastikan SL dah set atau kecilkan lot.", "", DISCLAIMER]
+    return "\n".join(lines)
