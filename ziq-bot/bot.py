@@ -12,7 +12,7 @@ Environment:
   ALLOWED_CHAT_IDS     comma-separated chat ids allowed to use the bot (empty = every chat)
   WEBHOOK_SECRET       optional; defaults to a value derived from the token
   ALERT_CHAT_ID        chat for zone alerts (default: first ALLOWED_CHAT_IDS); ZONE_ALERTS=off disables
-  ALERT_EVERY_MIN      minutes between zone checks (default 5)
+  ALERT_EVERY_MIN      minutes between zone checks (default 15; each check costs 1 Twelve Data credit)
   NEWS_ALERTS          on/off: countdown posts before high-impact USD news (default on)
   NEWS_ALERT_LEADS     minutes before the release, comma-separated (default 30,5)
 """
@@ -230,6 +230,13 @@ def handle_update(upd):
     if not msg:
         return
     chat = str(msg["chat"]["id"])
+    first = (msg.get("text") or "").strip().lower().split("@")[0].split()
+    if first and first[0] == "/chatid":
+        title = msg["chat"].get("title") or "chat ini"
+        send_text(chat, f"🆔 Chat id {title}: {chat}\n"
+                        f"{'✅ Bot aktif di sini.' if not ALLOWED or chat in ALLOWED else '🔒 Bot belum aktif di sini. Tambah id ini dalam ALLOWED_CHAT_IDS di Render.'}",
+                  msg.get("message_id"))
+        return
     if ALLOWED and chat not in ALLOWED:
         return
     cmd = parse(msg)
@@ -324,7 +331,7 @@ def setup_identity():
 
 
 ALERT_CHAT = os.environ.get("ALERT_CHAT_ID") or (sorted(ALLOWED)[0] if ALLOWED else "")
-ALERT_EVERY = int(os.environ.get("ALERT_EVERY_MIN", "5"))
+ALERT_EVERY = int(os.environ.get("ALERT_EVERY_MIN", "15"))
 ALERTS_ON = os.environ.get("ZONE_ALERTS", "on").lower() not in ("off", "0", "false", "no")
 _sent = set()
 
