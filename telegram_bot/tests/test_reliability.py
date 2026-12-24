@@ -162,8 +162,68 @@ def test_record_signal_written_on_send():
     (dt.datetime(2026, 12, 21, 3, 0, tzinfo=UTC), 0, True),  # Isnin
     (dt.datetime(2026, 12, 25, 21, 30, tzinfo=UTC), 60, False),  # Jumaat selepas tutup
     (dt.datetime(2026, 12, 20, 12, 0, tzinfo=UTC), 60, False),  # Ahad tengah hari
-    (dt.datetime(2026, 12, 20, 21, 10, tzinfo=UTC), 60, True),  # Ahad, buka dalam < 60 minit
+    (dt.datetime(2026, 12, 20, 22, 10, tzinfo=UTC), 0, False),  # Ahad musim sejuk: buka 23:00 UTC
+    (dt.datetime(2026, 12, 20, 22, 1, tzinfo=UTC), 60, True),  # Ahad, buka dalam 60 minit
+    (dt.datetime(2026, 7, 5, 22, 10, tzinfo=UTC), 0, True),  # Ahad musim panas: buka 22:00 UTC
+    (dt.datetime(2026, 12, 24, 18, 0, tzinfo=UTC), 0, True),
+    (dt.datetime(2026, 12, 24, 19, 0, tzinfo=UTC), 60, False),  # Krismas: tutup awal
+    (dt.datetime(2025, 12, 25, 12, 0, tzinfo=UTC), 0, False),
+    (dt.datetime(2025, 12, 25, 23, 0, tzinfo=UTC), 0, True),
+    (dt.datetime(2026, 1, 1, 12, 0, tzinfo=UTC), 0, False),  # Tahun Baru
+    (dt.datetime(2026, 4, 3, 12, 0, tzinfo=UTC), 0, False),  # Good Friday 2026
+    (dt.datetime(2027, 3, 26, 12, 0, tzinfo=UTC), 0, False),  # Good Friday 2027
+    (dt.datetime(2026, 4, 2, 15, 0, tzinfo=UTC), 0, True),
     (dt.datetime(2026, 12, 23, 21, 30, tzinfo=UTC), 0, True),  # rollover harian, market masih buka
 ])
 def test_market_status(when, within, expected):
     assert market_status.open_soon(when, within) is expected
+
+
+# ---------------------------------------------------------------- kuota data & candle palsu
+
+
+def _h1(end, n=5):
+    return [A.Candle(end - dt.timedelta(hours=n - 1 - i), 1.0, 2.0, 0.5, 1.5) for i in range(n)]
+
+
+def test_h1_fetched_once_per_hour(tmp_path):
+    path = tmp_path / "candles_1h.json"
+    t = dt.datetime(2026, 12, 22, 10, 1, tzinfo=UTC)
+    calls = []
+
+    def fetch(symbol, interval):
+        calls.append(interval)
+        return _h1(now.replace(minute=0))  # termasuk candle yang belum tutup
+
+    with mock.patch.object(A, "fetch_candles", side_effect=fetch):
+        for k in range(24):  # 2 jam, setiap 5 minit
+            now = t + dt.timedelta(minutes=5 * k)
+            rows = A.cached_h1(path, "XAU/USD", now)
+            assert rows[-1].t == now.replace(minute=0) - dt.timedelta(hours=1)
+    assert calls == ["1h", "1h"]
+
+
+def test_h1_retries_until_new_candle_arrives_and_survives_bad_cache(tmp_path):
+    path = tmp_path / "candles_1h.json"
+    path.write_text("rosak")
+    now = dt.datetime(2026, 12, 22, 10, 1, tzinfo=UTC)
+    late = _h1(dt.datetime(2026, 12, 22, 8, tzinfo=UTC))
+    with mock.patch.object(A, "fetch_candles", return_value=late) as f:
+        A.cached_h1(path, "XAU/USD", now)
+        A.cached_h1(path, "XAU/USD", now + dt.timedelta(minutes=5))
+        assert f.call_count == 2
+
+
+@pytest.mark.parametrize("start,expected", [
+    (dt.datetime(2026, 12, 20, 21, tzinfo=UTC), 0),  # Ahad sebelum buka: candle palsu
+    (dt.datetime(2026, 12, 25, 10, tzinfo=UTC), 0),  # Krismas
+    (dt.datetime(2026, 12, 21, 10, tzinfo=UTC), 1),
+])
+def test_no_signal_from_closed_market_candle(start, expected):
+    s = A.Signal(symbol="XAU/USD", side="SELL", time=start.strftime("%Y-%m-%d %H:%M"), entry=1, sl=2, tp1=0, tp2=0,
+                 grade="", pattern="", confluences=[], tf="H1")
+    cs = _h1(start)
+    with mock.patch.object(A, "Detector") as det:
+        det.return_value.check.side_effect = lambda i, sym: s if i == len(cs) - 1 else None
+        got = A.fresh_signals(cs, "XAU/USD", start + dt.timedelta(minutes=61), set(), "H1")
+    assert len(got) == expected
