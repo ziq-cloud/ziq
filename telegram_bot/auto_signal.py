@@ -56,6 +56,9 @@ OUTPUT_SIZE = 5000
 MODEL = "claude-opus-5-5"
 DISCLAIMER = "⚠️ Bukan nasihat kewangan. Guna risk management sendiri."
 CAPTION_LIMIT = 1024
+# Amaran "kecilkan lot" bermula signal searah ke-n yang terbuka. Tiada had bilangan: backtest Dis 2025 -
+# Dis 2026 tanpa had +97R, had 2 terbuka +34R.
+STACK_WARN_FROM = 3
 SESSION_UTC = (7, 20)
 
 
@@ -818,8 +821,8 @@ def passed(s: Signal) -> int:
     return len(s.core) + len(s.confluences)
 
 
-def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
-    """Mesej signal gaya channel Telegram (HTML parse_mode)."""
+def format_message(s: Signal, comment: str = "", number: int = 1, nth_open: int = 1) -> str:
+    """Mesej signal gaya channel Telegram (HTML parse_mode). nth_open: signal searah ke berapa yang terbuka."""
     d = _decimals(s.symbol)
     sym = s.symbol.replace("/", "")
     e = html.escape
@@ -850,6 +853,8 @@ def format_message(s: Signal, comment: str = "", number: int = 1) -> str:
         "🏁 TP4: OPEN (biar lari, SL ikut harga)",
         f"🛑 STOP LOSS: -{rp} PIPS ({s.sl:.{d}f})",
         f"💼 Lot (risk ${RISK_USD:g}): {lot_size(s.symbol, rp):.2f}",
+        *([f"⚠️ <b>Signal {s.side} ke-{nth_open} yang masih terbuka. Kecilkan lot.</b>"]
+          if nth_open >= STACK_WARN_FROM else []),
         "",
         "🤖 <b>AI ANALYTICS</b>",
         f"✅ Setup Confirmation: {passed(s)}/{s.total} lulus",
@@ -1537,6 +1542,11 @@ def conflicts(state: dict, s: Signal) -> bool:
     return any(r["symbol"] == s.symbol and r["side"] != s.side for r in state.get("open", []))
 
 
+def nth_open(state: dict, s: Signal) -> int:
+    """Kedudukan signal ini antara signal searah yang masih terbuka (1 = tiada yang lain)."""
+    return 1 + sum(r["symbol"] == s.symbol and r["side"] == s.side for r in state.get("open", []))
+
+
 def token_shape(token: str) -> str:
     """Terangkan bentuk token (tanpa dedahkan isinya) untuk bantu cari salah paste."""
     import re
@@ -1711,7 +1721,7 @@ def main(argv: list[str] | None = None) -> int:
                 s.trends = trends
                 chart = render_chart(candles, s, chart_dir / f"{symbol.replace('/', '')}_{tf}_{s.index}.png")
                 number = next_number(state, signal_myt(s))
-                caption = format_message(s, claude_comment(s), number)
+                caption = format_message(s, claude_comment(s), number, nth_open(state, s))
                 if args.dry_run:
                     print(caption, f"\n[chart: {chart}]\n")
                     state.setdefault("open", []).append(open_record(s, None, number))
