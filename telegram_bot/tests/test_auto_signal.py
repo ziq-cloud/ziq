@@ -556,3 +556,12 @@ def test_rbs_flip_retest():
     d.c[42] = c(42, 104.5, 104.8, 104.0, 104.6)
     d.c[43] = c(43, 104.6, 104.9, 104.2, 104.3)
     assert d._flip(44, "BUY") is None
+
+
+def test_stacked_signal_warning():
+    s = sig(atr=5.0, tp3=2030.0)
+    rec = {"symbol": "XAU/USD", "side": "BUY"}
+    state = {"open": [rec, rec, {"symbol": "EUR/USD", "side": "BUY"}, {"symbol": "XAU/USD", "side": "SELL"}]}
+    assert A.nth_open(state, s) == 3 and A.nth_open({}, s) == 1
+    assert "Signal BUY ke-3 yang masih terbuka. Kecilkan lot." in A.format_message(s, nth_open=3)
+    assert "Kecilkan lot" not in A.format_message(s, nth_open=2)
