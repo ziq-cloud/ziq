@@ -1,0 +1,29 @@
+{
+ "day": "2026-12-29",
+ "signals": [
+  {
+   "skipped": true,
+   "why": "risk 9.3 / TP1 3594.0",
+   "at": "2026-12-29 08:00:00",
+   "setup": "Z1 SELL confirmation 3600\u20133606"
+  },
+  {
+   "skipped": true,
+   "why": "risk 10.2 / TP1 3606.0",
+   "at": "2026-12-29 09:45:00",
+   "setup": "Z2 SELL confirmation 3615\u20133621"
+  },
+  {
+   "skipped": true,
+   "why": "risk 8.0 / TP1 3594.0",
+   "at": "2026-12-29 21:00:00",
+   "setup": "Z3 BUY confirmation 3586\u20133582"
+  },
+  {
+   "skipped": true,
+   "why": "risk 12.3 / TP1 3569.0",
+   "at": "2026-12-29 22:45:00",
+   "setup": "Z3 SELL continuation 3586\u20133582"
+  }
+ ]
+}
