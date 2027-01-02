@@ -657,6 +657,31 @@ def fetch_candles(symbol: str, interval: str = "15min", size: int = OUTPUT_SIZE)
         return parse_candles(json.loads(resp.read()))
 
 
+FRESH_RETRY_S = 8  # jarak cubaan semula bila candle yang baru tutup belum muncul di Twelve Data
+FRESH_RETRIES = 2
+FRESH_EXTRA_PER_DAY = 100  # had request tambahan sehari (kuota percuma 800)
+
+
+def fetch_fresh(fetch, minutes: int, now: dt.datetime, state: dict) -> list[Candle]:
+    """Ambil candle; kalau candle yang baru tutup belum diterbitkan, cuba semula beberapa saat kemudian.
+
+    Masih tiada selepas itu: pulangkan data yang ada (imbasan seterusnya semak 2 candle terakhir)."""
+    step = minutes * 60
+    want = dt.datetime.fromtimestamp(now.timestamp() // step * step - step, dt.timezone.utc)
+    rows = fetch()
+    for _ in range(FRESH_RETRIES):
+        if not rows or rows[-1].t >= want or not market_open(want):
+            break
+        day, used = state.get("extra_fetch") or ["", 0]
+        used = used if day == f"{now:%Y-%m-%d}" else 0
+        if used >= FRESH_EXTRA_PER_DAY:
+            break
+        state["extra_fetch"] = [f"{now:%Y-%m-%d}", used + 1]
+        time.sleep(FRESH_RETRY_S)
+        rows = fetch()
+    return rows
+
+
 def cached_h1(path: Path, symbol: str, now: dt.datetime) -> list[Candle]:
     """Candle H1 dengan cache: request baru hanya bila candle H1 terakhir yang tutup belum ada (~1x sejam)."""
     want = now.replace(minute=0, second=0, microsecond=0) - dt.timedelta(hours=1)
@@ -1020,6 +1045,18 @@ def claude_comment(s: Signal) -> str:
     except Exception as exc:  # noqa: BLE001
         print(f"Amaran: ulasan Claude gagal: {exc}", file=sys.stderr)
         return ""
+
+
+def send_comment(s: Signal, msg_id: int | None) -> None:
+    """Ulasan Claude sebagai reply pada signal. Gagal senyap: signal dah sampai."""
+    text = claude_comment(s)
+    if not text:
+        return
+    try:
+        send_message(os.environ["TELEGRAM_BOT_TOKEN"], os.environ["TELEGRAM_SIGNAL_CHAT_ID"],
+                     f"🧠 {html.escape(text[:600])}", msg_id, parse_mode="HTML")
+    except Exception as exc:  # noqa: BLE001
+        print(f"Amaran: ulasan tak dihantar: {exc}", file=sys.stderr)
 
 
 def render_chart(candles: list[Candle], s: Signal, path: Path, bars: int = 80) -> Path:
@@ -1689,6 +1726,7 @@ def main(argv: list[str] | None = None) -> int:
     chart_dir = Path(args.chart_dir)
     chart_dir.mkdir(parents=True, exist_ok=True)
     errors = 0
+    comments: list[tuple[Signal, int | None]] = []  # ulasan Claude dihantar SELEPAS signal (tak lambatkan signal)
     # 5min setiap run, 1h sekali sejam (cache): ~312 request sehari, bawah had percuma Twelve Data (800)
     sources = {"5min", "1h"}
 
@@ -1696,9 +1734,9 @@ def main(argv: list[str] | None = None) -> int:
         data: dict[str, list[Candle]] = {}
         for src in sorted(sources):
             try:
-                data[src] = closed_only(
-                    cached_h1(state_path.parent / "candles_1h.json", symbol, now) if src == "1h"
-                    else fetch_candles(symbol, src), now, SOURCE_MIN[src])
+                data[src] = closed_only(fetch_fresh(
+                    (lambda: cached_h1(state_path.parent / "candles_1h.json", symbol, now)) if src == "1h"
+                    else (lambda src=src: fetch_candles(symbol, src)), SOURCE_MIN[src], now, state), now, SOURCE_MIN[src])
             except Exception as exc:  # noqa: BLE001
                 print(f"Error {symbol} {src}: {exc}", file=sys.stderr)
                 errors += 1
@@ -1721,7 +1759,7 @@ def main(argv: list[str] | None = None) -> int:
                 s.trends = trends
                 chart = render_chart(candles, s, chart_dir / f"{symbol.replace('/', '')}_{tf}_{s.index}.png")
                 number = next_number(state, signal_myt(s))
-                caption = format_message(s, claude_comment(s), number, nth_open(state, s))
+                caption = format_message(s, "", number, nth_open(state, s))
                 if args.dry_run:
                     print(caption, f"\n[chart: {chart}]\n")
                     state.setdefault("open", []).append(open_record(s, None, number))
@@ -1736,6 +1774,7 @@ def main(argv: list[str] | None = None) -> int:
                         continue
                     print(f"Dihantar: {signal_key(s)}")
                     record_signal(s, number)
+                    comments.append((s, msg_id))
                 sent.add(signal_key(s))
                 state.setdefault("sent", []).append(signal_key(s))
         if not found:
@@ -1750,6 +1789,8 @@ def main(argv: list[str] | None = None) -> int:
         save_state(state_path, state)
         append_history(state_path.parent / "history.jsonl", _history)
     _history.clear()
+    for s, msg_id in comments:  # state dah disimpan: gagal di sini tak ulang signal
+        send_comment(s, msg_id)
     return 1 if errors else 0
 
 

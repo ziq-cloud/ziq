@@ -5,10 +5,9 @@ on:
     # Setiap 5 minit (1 minit selepas candle M5 tutup), dari market buka (Ahad 22:00 UTC =
     # Isnin 6 pagi MYT) hingga tutup (Jumaat malam UTC = Sabtu pagi MYT). M5/M15 ikut
     # SIGNAL_SESSIONS (all = sepanjang market buka); H1/H4 sepanjang hari.
-    # GitHub boleh lewat beberapa minit pada waktu sibuk. 2 request Twelve Data setiap run
-    # (~580 sehari, had percuma 800).
+    # GitHub boleh lewat berjam-jam, jadi Ahad dicetus awal: run menunggu hingga market buka.
     - cron: "1-59/5 * * * 1-5"
-    - cron: "1-59/5 22-23 * * 0"
+    - cron: "7,37 17-23 * * 0"
   workflow_dispatch:
     inputs:
       test:
@@ -62,15 +61,17 @@ jobs:
           end=$((SECONDS + SCAN_MINUTES * 60)); failed=0
           while :; do
             if ! python telegram_bot/market_status.py; then
-              # hampir buka: tunggu dalam run ini (elak run pendek sambung-menyambung)
-              if python telegram_bot/market_status.py --within 60 && [ $((SECONDS + 300)) -lt "$end" ]; then
+              # akan buka sebelum run ini tamat: tunggu di sini (Ahad; elak run pendek sambung-menyambung)
+              left=$(( (end - SECONDS) / 60 ))
+              if python telegram_bot/market_status.py --within "$(( left > 60 ? left : 60 ))" && [ $((SECONDS + 300)) -lt "$end" ]; then
                 sleep 300; continue
               fi
               echo "Market tutup: hentikan imbasan"; break
             fi
             python telegram_bot/auto_signal.py || failed=1
-            # tidur hingga 1 minit selepas candle M5 seterusnya tutup
-            wait=$(( 300 - $(date +%s) % 300 + 60 ))
+            # tidur hingga 20 saat selepas candle M5 seterusnya tutup (Twelve Data terbitkan candle
+            # ~15-25 saat selepas tutup; auto_signal cuba semula kalau belum ada)
+            wait=$(( (320 - $(date +%s) % 300) % 300 )); [ "$wait" -eq 0 ] && wait=300
             [ $((SECONDS + wait)) -ge "$end" ] && break
             sleep "$wait"
           done

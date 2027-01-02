@@ -227,3 +227,64 @@ def test_no_signal_from_closed_market_candle(start, expected):
         det.return_value.check.side_effect = lambda i, sym: s if i == len(cs) - 1 else None
         got = A.fresh_signals(cs, "XAU/USD", start + dt.timedelta(minutes=61), set(), "H1")
     assert len(got) == expected
+
+
+# ---------------------------------------------------------------- kelajuan: candle segar + ulasan menyusul
+
+
+def _m5(end):
+    return [A.Candle(end - dt.timedelta(minutes=5 * (4 - i)), 1.0, 2.0, 0.5, 1.5) for i in range(5)]
+
+
+def test_fetch_fresh_retries_only_until_closed_candle_appears(monkeypatch):
+    naps = []
+    monkeypatch.setattr(A.time, "sleep", naps.append)
+    now = dt.datetime(2026, 12, 22, 10, 5, 20, tzinfo=UTC)
+    old, new = _m5(now.replace(minute=55, hour=9, second=0)), _m5(now.replace(minute=0, second=0))
+    state = {}
+    seq = iter([old, new])
+    assert A.fetch_fresh(lambda: next(seq), 5, now, state) is new
+    assert naps == [A.FRESH_RETRY_S] and state["extra_fetch"] == ["2026-12-22", 1]
+    assert A.fetch_fresh(lambda: new, 5, now, state) is new and len(naps) == 1
+
+
+def test_fetch_fresh_respects_daily_cap_and_closed_market(monkeypatch):
+    monkeypatch.setattr(A.time, "sleep", lambda s: None)
+    now = dt.datetime(2026, 12, 22, 10, 5, 20, tzinfo=UTC)
+    calls = []
+    old = _m5(now - dt.timedelta(hours=1))
+    state = {"extra_fetch": ["2026-12-22", A.FRESH_EXTRA_PER_DAY]}
+    A.fetch_fresh(lambda: calls.append(1) or old, 5, now, state)
+    assert len(calls) == 1
+    A.fetch_fresh(lambda: calls.append(1) or old, 5, now, {"extra_fetch": ["2026-12-21", 999]})
+    assert len(calls) == 1 + 1 + A.FRESH_RETRIES  # kuota hari baru
+    calls.clear()
+    A.fetch_fresh(lambda: calls.append(1) or old, 5, dt.datetime(2026, 12, 25, 10, tzinfo=UTC), {})
+    assert len(calls) == 1
+
+
+def test_signal_is_sent_and_saved_before_claude_comment(tmp_path, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "1:x")
+    monkeypatch.setenv("TELEGRAM_SIGNAL_CHAT_ID", "-100")
+    monkeypatch.setenv("SIGNAL_ENGINE_MODE", "off")
+    now = dt.datetime.now(UTC)
+    s = A.Signal(symbol="XAU/USD", side="SELL", time=now.strftime("%Y-%m-%d %H:%M"), entry=2000, sl=2010, tp1=1990,
+                 tp2=1980, grade="", pattern="Pin", confluences=[], tp3=1970, tf="M5", index=3)
+    order, state = [], tmp_path / "state.json"
+    sends = []
+
+    def comment(_):
+        order.append("claude")
+        assert A.signal_key(s) in json.loads(state.read_text())["sent"]
+        return "kuat <b>"
+
+    with mock.patch.object(A, "fetch_candles", return_value=_m5(now)), \
+            mock.patch.object(A, "fetch_fresh", side_effect=lambda f, *a: f()), \
+            mock.patch.object(A, "fresh_signals", side_effect=lambda c, y, n, sent, tf: [s] if tf == "M5" else []), \
+            mock.patch.object(A, "render_chart", return_value=tmp_path / "c.png"), \
+            mock.patch.object(A, "post_signal", side_effect=lambda *a: order.append("signal") or 77), \
+            mock.patch.object(A, "claude_comment", side_effect=comment), \
+            mock.patch.object(A, "send_message", side_effect=lambda *a, **k: sends.append(a)):
+        assert A.main(["--state-file", str(state), "--chart-dir", str(tmp_path)]) == 0
+    assert order == ["signal", "claude"]
+    assert sends[0][2] == "🧠 kuat &lt;b&gt;" and sends[0][3] == 77
