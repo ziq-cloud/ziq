@@ -74,6 +74,7 @@ class Market:
     sweeps: list = field(default_factory=list)  # setiap bar: {BUY: Sweep|None, SELL: Sweep|None}
     liq_levels: list = field(default_factory=list)  # setiap bar: {"BSL": [...], "SSL": [...]}
     day_levels: list = field(default_factory=list)  # setiap bar: (PDH, PDL)
+    active_zones: list = field(default_factory=list)  # zon yang masih sah selepas bar terakhir
 
     def __post_init__(self):
         c, cfg = self.candles, self.cfg
@@ -176,6 +177,7 @@ class Market:
             if a:
                 active.extend(self._new_zones(i, a, active))
             active = [z for z in active if z.alive and i - z.created <= cfg.zone_max_age]
+        self.active_zones = [z for z in active if z.tests < cfg.zone_max_tests]
 
     def _new_zones(self, k: int, a: float, active: list[Zone]) -> list[Zone]:
         c, cfg = self.candles, self.cfg

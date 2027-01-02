@@ -1,0 +1,62 @@
+name: ZIQFX V2 shadow (M1/M5/M15)
+
+# Enjin V2 dalam mod SHADOW: WebSocket Twelve Data -> peraturan -> JSON dalam log + artifact.
+# TIADA token Telegram di sini, jadi V2 tak boleh hantar apa-apa ke group. Berasingan daripada
+# telegram-auto-signal.yml. Untuk hentikan: Actions -> workflow ini -> "..." -> Disable workflow.
+on:
+  schedule:
+    - cron: "17 * * * 1-5"  # sandaran; run biasanya menyambung sendiri
+    - cron: "17,47 17-23 * * 0"
+  workflow_dispatch:
+
+concurrency:
+  group: v2-shadow  # pelan percuma benarkan 1 sambungan WebSocket sahaja
+  cancel-in-progress: false
+
+jobs:
+  shadow:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    permissions:
+      contents: read
+      actions: write  # untuk mulakan run seterusnya
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: telegram_bot/requirements.txt
+      - run: pip install -r telegram_bot/requirements.txt
+      - uses: actions/cache/restore@v4
+        with:
+          path: v2_state
+          key: v2-state-${{ github.run_id }}
+          restore-keys: v2-state-
+      - run: python telegram_bot/v2_shadow.py --minutes 340 --state-dir v2_state
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          V2_CLAUDE: ${{ vars.V2_CLAUDE || '1' }}
+          V2_CLAUDE_PER_DAY: "10"
+          V2_REST_PER_DAY: "150"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: v2-events-${{ github.run_id }}
+          path: v2_state/events.jsonl
+          retention-days: 14
+          if-no-files-found: ignore
+      - if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: v2_state
+          key: v2-state-${{ github.run_id }}
+      - name: Mulakan run seterusnya
+        if: success()  # run gagal: tunggu cron setiap jam, elak gelung laju
+        run: |
+          if python telegram_bot/market_status.py --within 60; then
+            gh workflow run telegram-v2-shadow.yml --ref "$GITHUB_REF_NAME"
+          fi
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -263,3 +263,12 @@ Nota: GitHub sering terlepas jadual cron (14–18 Dis: ada hari bot jalan ~1.4 j
 
 ## Laporan mingguan
 Setiap Sabtu 10:13 pagi MYT, workflow "Telegram laporan mingguan signal" hantar ke group: total signal, win, loss, open, win rate, TP1 hit rate (peratus signal yang sampai TP1) dan pips (7 hari lepas). Pips dikira ikut pengurusan signal: 25% di setiap TP, SL dianjak selepas TP1. Spread belum ditolak. Data diambil dari `signal_state/history.jsonl` (signal yang dihantar mulai 20 Dis 2026). Untuk tengok dulu tanpa hantar: Actions → "Telegram laporan mingguan signal" → Run workflow (preview ditanda) → baca log.
+
+## ZIQFX V2 (M1/M5/M15, mod shadow)
+
+Berjalan berasingan dalam workflow "ZIQFX V2 shadow". **Tiada token Telegram**, jadi ia tak boleh hantar ke group.
+
+- **Data:** tick WebSocket XAU/USD dibina jadi candle M1, kemudian M5 dan M15. Kalau sambungan putus atau ada minit hilang, REST mengisi candle rasmi (had 150 request sehari, `V2_REST_PER_DAY`). Selagi ada lubang data, tiada signal.
+- **Peraturan (`v2/core.py`), semua wajib lulus:** trend + struktur M15 sehala; struktur M5 sehala; harga di zon S&D/OB atau selepas liquidity sweep M5; BOS/CHOCH M1 sehala; candle confirmation M1; RSI, volatiliti, sesi dan jarak OK. SL ikut M5.
+- **Status JSON:** `LIVE` = pengesanan dalam candle, bukan signal. `CONFIRMED` = candle M1 dah tutup dan semua syarat lulus. `STALE` = lulus tapi data lewat, tak dikira. `REVIEW` = ulasan Claude (selepas signal, maks 10 sehari). `RESULT` = hasil. `RUN` = ringkasan run.
+- **Backtest:** `python telegram_bot/v2_backtest.py --m1 m1.json --m5 m5.json` guna peraturan yang sama.
