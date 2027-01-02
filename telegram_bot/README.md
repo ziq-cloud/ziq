@@ -257,6 +257,8 @@ Spread dan komisen tak dikira, jadi keputusan sebenar akan lebih rendah.
 
 Uji tanpa hantar: `python telegram_bot/auto_signal.py --dry-run` (chart disimpan dalam `signal_charts/`).
 
+Kelajuan: imbasan bermula 20 saat selepas candle M5 tutup (cuba semula kalau candle belum diterbitkan), signal dihantar dahulu dan ulasan Claude menyusul sebagai reply. Ahad, run dicetus awal (17:00 UTC) dan menunggu market buka.
+
 Nota: GitHub sering terlepas jadual cron (14–18 Dis: ada hari bot jalan ~1.4 jam sahaja). Kini setiap run imbas setiap 5 minit selama ~5.7 jam, kemudian mulakan sendiri run seterusnya selagi market buka (24/5). Cron hanya sandaran, contohnya Ahad 22:00 UTC bila market buka semula. Untuk hentikan bot: tab Actions → "Telegram auto signal" → "..." → Disable workflow. Hantar Telegram yang gagal (sambungan putus/timeout) dicuba semula 2 kali secara automatik. Repo ini public, jadi minit GitHub Actions percuma. Kredit Twelve Data: ~312 request sehari (had percuma 800): 5min setiap imbasan, 1h sekali sejam (cache `signal_state/candles_1h.json`).
 
 ## Laporan mingguan

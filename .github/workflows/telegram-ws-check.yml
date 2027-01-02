@@ -1,0 +1,22 @@
+name: Uji WebSocket Twelve Data
+
+# Ujian manual sahaja: semak pelan benarkan WebSocket XAU/USD. Tak hantar apa-apa ke Telegram.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install "websockets>=14,<18"
+      - run: python telegram_bot/ws_check.py
+        env:
+          TWELVEDATA_API_KEY: ${{ secrets.TWELVEDATA_API_KEY }}
